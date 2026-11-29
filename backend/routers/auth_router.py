@@ -11,6 +11,7 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
 
 @router.post("/signup", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/signup/", response_model=TokenResponse, status_code=status.HTTP_201_CREATED, include_in_schema=False)
 def signup(data: UserCreate, db: Session = Depends(get_db)):
     """Register a new user and return user info + JWT token."""
     existing = db.query(User).filter(User.email == data.email).first()
@@ -36,6 +37,7 @@ def signup(data: UserCreate, db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=TokenResponse)
+@router.post("/login/", response_model=TokenResponse, include_in_schema=False)
 def login(data: UserLogin, db: Session = Depends(get_db)):
     """Authenticate a user and return user info + JWT token."""
     user = db.query(User).filter(User.email == data.email).first()
@@ -50,12 +52,14 @@ def login(data: UserLogin, db: Session = Depends(get_db)):
 
 
 @router.get("/me", response_model=UserResponse)
+@router.get("/me/", response_model=UserResponse, include_in_schema=False)
 def get_me(current_user: User = Depends(get_current_user)):
     """Return the currently authenticated user's profile."""
     return UserResponse.model_validate(current_user)
 
 
 @router.put("/me", response_model=UserResponse)
+@router.put("/me/", response_model=UserResponse, include_in_schema=False)
 def update_me(
     data: UserUpdate,
     current_user: User = Depends(get_current_user),

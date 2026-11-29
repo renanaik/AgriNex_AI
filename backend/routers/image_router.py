@@ -24,7 +24,8 @@ from models import User, SoilImage, Farm, SoilTest, SoilAnalysis
 from schemas import SoilImageResponse, SoilAnalysisResponse
 from dependencies import get_current_user
 from auth import decode_access_token
-from soil_classifier import classifier_service, SOIL_INFO, DISCLAIMER_TEXT
+from soil_classifier import classifier_service, SOIL_INFO, DISCLAIMER_TEXT, MODEL_NAME, MODEL_VERSION
+from preprocessing import apply_color_correction
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,20 @@ def _get_extension(filename: str) -> str:
 def build_analysis_response(analysis: SoilAnalysis) -> SoilAnalysisResponse:
     """Format a SoilAnalysis SQLAlchemy model into SoilAnalysisResponse."""
     soil_info = SOIL_INFO.get(analysis.predicted_soil_type)
+    probs = analysis.probabilities or {}
+    quality_status = probs.get("_quality_status", "optimal" if analysis.confidence >= 50 else "warning")
+    quality_warning = probs.get("_quality_warning")
+    confidence_warning = probs.get("_confidence_warning")
+    if not confidence_warning and analysis.confidence < 45.0:
+        confidence_warning = (
+            f"Moderate visual classification confidence ({analysis.confidence}%). "
+            f"Characteristics of {analysis.predicted_soil_type.replace('_', ' ')} may share visual features "
+            f"with related soil groups under certain lighting conditions. Combine with lab soil tests for certified assessment."
+        )
+
+    # Filter out internal keys from public probabilities dict
+    clean_probs = {k: v for k, v in probs.items() if not k.startswith("_")}
+
     return SoilAnalysisResponse(
         id=analysis.id,
         soil_image_id=analysis.soil_image_id,
@@ -47,13 +62,16 @@ def build_analysis_response(analysis: SoilAnalysis) -> SoilAnalysisResponse:
         predicted_soil_type=analysis.predicted_soil_type,
         predicted_soil_name=soil_info["name_en"] if soil_info else analysis.predicted_soil_type.replace("_", " "),
         confidence=round(analysis.confidence, 2),
-        probabilities=analysis.probabilities,
+        probabilities=clean_probs,
         model_name=analysis.model_name,
         model_version=analysis.model_version,
         analysis_status=analysis.analysis_status,
         analyzed_at=analysis.analyzed_at,
         soil_info=soil_info,
         disclaimer=DISCLAIMER_TEXT,
+        quality_status=quality_status,
+        quality_warning=quality_warning,
+        confidence_warning=confidence_warning,
     )
 
 
@@ -63,6 +81,9 @@ def build_soil_image_response(image: SoilImage) -> SoilImageResponse:
     if image.analyses and len(image.analyses) > 0:
         latest = image.analyses[0]
         latest_resp = build_analysis_response(latest)
+
+    file_available = bool(image.file_path and os.path.isfile(image.file_path))
+    processed_available = bool(image.processed_path and os.path.isfile(image.processed_path))
 
     return SoilImageResponse(
         id=image.id,
@@ -76,6 +97,8 @@ def build_soil_image_response(image: SoilImage) -> SoilImageResponse:
         file_size=image.file_size,
         mime_type=image.mime_type,
         uploaded_at=image.uploaded_at,
+        file_available=file_available,
+        processed_available=processed_available,
         latest_analysis=latest_resp,
     )
 
@@ -125,6 +148,7 @@ def get_user_from_header_or_query(
 
 
 @router.post("/upload", response_model=SoilImageResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/upload/", response_model=SoilImageResponse, status_code=status.HTTP_201_CREATED, include_in_schema=False)
 async def upload_image(
     request: Request,
     file: UploadFile = File(...),
@@ -302,8 +326,8 @@ async def upload_image(
                 predicted_soil_type=classification_data["predicted_soil"],
                 confidence=classification_data["confidence"],
                 probabilities=classification_data["probabilities"],
-                model_name="MobileNetV3-Small",
-                model_version="1.0.0",
+                model_name=MODEL_NAME,
+                model_version=MODEL_VERSION,
                 analysis_status="completed",
             )
             db.add(analysis)
@@ -325,7 +349,8 @@ async def upload_image(
         raise
 
 
-@router.get("/", response_model=List[SoilImageResponse])
+@router.get("", response_model=List[SoilImageResponse])
+@router.get("/", response_model=List[SoilImageResponse], include_in_schema=False)
 def list_images(
     farm_id: Optional[int] = Query(None),
     current_user: User = Depends(get_current_user),
@@ -341,6 +366,7 @@ def list_images(
 
 
 @router.get("/{image_id}", response_model=SoilImageResponse)
+@router.get("/{image_id}/", response_model=SoilImageResponse, include_in_schema=False)
 def get_image(
     image_id: int,
     current_user: User = Depends(get_current_user),
@@ -356,6 +382,7 @@ def get_image(
 
 
 @router.get("/{image_id}/analysis", response_model=List[SoilAnalysisResponse])
+@router.get("/{image_id}/analysis/", response_model=List[SoilAnalysisResponse], include_in_schema=False)
 def get_image_analyses(
     image_id: int,
     current_user: User = Depends(get_current_user),
@@ -376,6 +403,7 @@ def get_image_analyses(
 
 
 @router.post("/{image_id}/classify", response_model=SoilAnalysisResponse)
+@router.post("/{image_id}/classify/", response_model=SoilAnalysisResponse, include_in_schema=False)
 def classify_stored_image(
     image_id: int,
     current_user: User = Depends(get_current_user),
@@ -391,7 +419,7 @@ def classify_stored_image(
     if not image:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
 
-    if not os.path.exists(image.file_path):
+    if not image.file_path or not os.path.isfile(image.file_path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Original image file not found on disk")
 
     if not classifier_service.is_loaded:
@@ -417,8 +445,8 @@ def classify_stored_image(
         predicted_soil_type=res["predicted_soil"],
         confidence=res["confidence"],
         probabilities=res["probabilities"],
-        model_name="MobileNetV3-Small",
-        model_version="1.0.0",
+        model_name=MODEL_NAME,
+        model_version=MODEL_VERSION,
         analysis_status="completed",
     )
     db.add(analysis)
@@ -428,6 +456,7 @@ def classify_stored_image(
 
 
 @router.get("/{image_id}/file")
+@router.get("/{image_id}/file/", include_in_schema=False)
 def get_image_file(
     image_id: int,
     current_user: User = Depends(get_user_from_header_or_query),
@@ -439,12 +468,13 @@ def get_image_file(
     ).first()
     if not image:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
-    if not os.path.exists(image.file_path):
+    if not image.file_path or not os.path.isfile(image.file_path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on disk")
     return FileResponse(image.file_path, media_type=image.mime_type)
 
 
 @router.get("/{image_id}/processed")
+@router.get("/{image_id}/processed/", include_in_schema=False)
 def get_processed_image(
     image_id: int,
     current_user: User = Depends(get_user_from_header_or_query),
@@ -462,6 +492,7 @@ def get_processed_image(
 
 
 @router.post("/{image_id}/process", response_model=SoilImageResponse)
+@router.post("/{image_id}/process/", response_model=SoilImageResponse, include_in_schema=False)
 def process_image(
     image_id: int,
     current_user: User = Depends(get_current_user),
@@ -482,7 +513,7 @@ def process_image(
     if not image:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
 
-    if not os.path.exists(image.file_path):
+    if not image.file_path or not os.path.isfile(image.file_path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Original file not found on disk")
 
     img = cv2.imread(image.file_path)
@@ -501,16 +532,13 @@ def process_image(
         new_h = int(h * scale)
         img = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
 
-    # 2. Gaussian blur for noise suppression
-    blurred = cv2.GaussianBlur(img, (3, 3), 0)
-
-    # 3. CLAHE Contrast & Texture enhancement in LAB color space
-    lab = cv2.cvtColor(blurred, cv2.COLOR_BGR2LAB)
-    l_channel, a_channel, b_channel = cv2.split(lab)
-    clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
-    enhanced_l = clahe.apply(l_channel)
-    enhanced_lab = cv2.merge((enhanced_l, a_channel, b_channel))
-    processed_img = cv2.cvtColor(enhanced_lab, cv2.COLOR_LAB2BGR)
+    # 2. Controlled noise suppression & CLAHE in LAB color space (via shared preprocessing module)
+    processed_img = apply_color_correction(
+        img,
+        enable_white_balance=False,
+        clahe_clip_limit=3.0,
+        clahe_tile_grid=(8, 8),
+    )
 
     # 4. Save to processed directory (farm-organized)
     if image.farm_id is not None:
@@ -540,6 +568,7 @@ def process_image(
 
 
 @router.delete("/{image_id}", status_code=status.HTTP_200_OK)
+@router.delete("/{image_id}/", status_code=status.HTTP_200_OK, include_in_schema=False)
 def delete_image(
     image_id: int,
     current_user: User = Depends(get_current_user),

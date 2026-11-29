@@ -3,6 +3,8 @@ import os
 import logging
 from typing import Dict, Any, Optional
 
+import cv2
+import numpy as np
 import torch
 import torch.nn as nn
 from torchvision import transforms
@@ -11,8 +13,11 @@ from PIL import Image, UnidentifiedImageError
 
 logger = logging.getLogger(__name__)
 
-# Constants
-MODEL_PATH = os.path.join(os.path.dirname(__file__), "models", "soil_model.pth")
+# Model Checkpoint — always use the original Colab-trained MobileNetV3-Small checkpoint.
+MODEL_NAME = "MobileNetV3-Small"
+MODEL_VERSION = "1.0.0-colab"
+BASE_MODEL_PATH = os.path.join(os.path.dirname(__file__), "models", "soil_model.pth")
+MODEL_PATH = BASE_MODEL_PATH
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
 ALLOWED_MIME_TYPES = {"image/jpeg", "image/png", "image/webp"}
@@ -140,12 +145,78 @@ class SoilClassifierService:
             ])
 
             self.is_loaded = True
-            logger.info(f"Loaded MobileNetV3-Small soil classification model with {self.num_classes} classes on {self.device}")
+            logger.info(f"Loaded MobileNetV3-Small soil classification model ({os.path.basename(MODEL_PATH)}) with {self.num_classes} classes on {self.device}")
         except Exception as e:
             logger.error(f"Failed to load soil classification model: {e}", exc_info=True)
             self.is_loaded = False
 
-    def validate_image_bytes(self, content: bytes, filename: str = "") -> Image.Image:
+    def assess_image_quality(self, image: Image.Image) -> Dict[str, Any]:
+        """
+        Assess soil photograph quality using OpenCV:
+        1. Sharpness & Blur detection via Laplacian variance
+        2. Exposure & Illumination (underexposed vs overexposed)
+        3. Texture & contrast variability (rejection of blank/irrelevant backgrounds)
+        """
+        np_img = np.array(image.convert("RGB"))
+        gray = cv2.cvtColor(np_img, cv2.COLOR_RGB2GRAY)
+
+        # 1. Blur / Sharpness metric
+        laplacian_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+
+        # 2. Exposure / Illumination metric
+        mean_brightness = float(np.mean(gray))
+
+        # 3. Dynamic range / Contrast metric
+        contrast = float(np.std(gray))
+
+        reasons = []
+        is_usable = True
+        status = "optimal"
+
+        if laplacian_var < 15.0:
+            is_usable = False
+            status = "unusable"
+            reasons.append(f"Image is severely blurry (sharpness score {laplacian_var:.1f}; minimum is 15.0). Please hold device steady.")
+        elif laplacian_var < 35.0:
+            status = "warning"
+            reasons.append(f"Image has slight motion blur (sharpness: {laplacian_var:.1f}). Focus closely on the soil surface.")
+
+        if mean_brightness < 20.0:
+            is_usable = False
+            status = "unusable"
+            reasons.append("Image is too dark / underexposed. Ensure adequate daylight or illumination.")
+        elif mean_brightness < 45.0:
+            if status != "unusable":
+                status = "warning"
+            reasons.append("Image is dim. Brighter lighting will provide clearer soil color analysis.")
+        elif mean_brightness > 235.0:
+            is_usable = False
+            status = "unusable"
+            reasons.append("Image is severely washed out / overexposed with glare.")
+        elif mean_brightness > 210.0:
+            if status != "unusable":
+                status = "warning"
+            reasons.append("Image has strong glare or high brightness. Avoid direct reflection.")
+
+        if contrast < 8.0:
+            is_usable = False
+            status = "unusable"
+            reasons.append("Image has insufficient texture or color variation (appears blank or uniform background).")
+        elif contrast < 16.0:
+            if status != "unusable":
+                status = "warning"
+            reasons.append("Low texture variation. Capture soil sample closer to the lens.")
+
+        return {
+            "is_usable": is_usable,
+            "status": status,
+            "sharpness_score": round(laplacian_var, 2),
+            "brightness": round(mean_brightness, 2),
+            "contrast": round(contrast, 2),
+            "warning": " ".join(reasons) if reasons else None,
+        }
+
+    def validate_image_bytes(self, content: bytes, filename: str = "", check_quality: bool = False) -> Image.Image:
         """
         Validate image bytes for:
         1. Non-empty
@@ -153,6 +224,7 @@ class SoilClassifierService:
         3. Extension allowed
         4. Valid decodable image via PIL
         5. Minimum dimensions (width >= 10, height >= 10)
+        6. Optional image usability quality check
         """
         if not content or len(content) == 0:
             raise ValueError("Uploaded file is empty.")
@@ -176,9 +248,14 @@ class SoilClassifierService:
         if image.width < 10 or image.height < 10:
             raise ValueError(f"Image dimensions ({image.width}x{image.height}) are too small for soil analysis.")
 
+        if check_quality:
+            q = self.assess_image_quality(image)
+            if not q["is_usable"]:
+                raise ValueError(f"Image quality unusable: {q['warning']}")
+
         return image
 
-    def classify_image(self, image: Image.Image) -> Dict[str, Any]:
+    def classify_image(self, image: Image.Image, allow_warning_usable: bool = True) -> Dict[str, Any]:
         """
         Run inference on the preprocessed PIL Image.
         Returns:
@@ -188,9 +265,17 @@ class SoilClassifierService:
             probabilities: dict of class_name -> percentage
             soil_info: agronomic metadata
             disclaimer: limitation notice
+            quality_status: optimal | warning | unusable
+            quality_warning: explanation of any quality issues
+            confidence_warning: advisory when confidence is moderate/low
         """
         if not self.is_loaded or self.model is None or self.transform is None:
             raise RuntimeError("Soil classification model is not loaded or failed to initialize.")
+
+        # 1. Image Quality Assessment
+        quality = self.assess_image_quality(image)
+        if not quality["is_usable"] and not allow_warning_usable:
+            raise ValueError(f"Image quality is too low for reliable soil classification: {quality['warning']}")
 
         # Ensure RGB format
         rgb_image = image.convert("RGB")
@@ -200,6 +285,7 @@ class SoilClassifierService:
 
         with torch.no_grad():
             outputs = self.model(tensor)
+            # Calibrated softmax
             probs_tensor = torch.softmax(outputs, dim=1)[0]
 
         # Extract values to CPU
@@ -217,6 +303,14 @@ class SoilClassifierService:
         # Sort probabilities descending
         sorted_probs = dict(sorted(prob_dict.items(), key=lambda item: item[1], reverse=True))
 
+        confidence_warning = None
+        if confidence < 45.0:
+            confidence_warning = (
+                f"Moderate confidence prediction ({confidence:.1f}%). "
+                f"Visual features for {pred_class.replace('_', ' ')} may share characteristics "
+                "with neighboring soil categories under certain lighting. For certified agronomic planning, combine with laboratory NPK soil testing."
+            )
+
         info = SOIL_INFO.get(pred_class, {
             "name_en": pred_class.replace("_", " "),
             "name_gu": pred_class.replace("_", " "),
@@ -232,6 +326,9 @@ class SoilClassifierService:
             "probabilities": sorted_probs,
             "soil_info": info,
             "disclaimer": DISCLAIMER_TEXT,
+            "quality_status": quality["status"],
+            "quality_warning": quality["warning"],
+            "confidence_warning": confidence_warning,
         }
 
 

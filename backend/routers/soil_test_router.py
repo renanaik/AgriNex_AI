@@ -19,7 +19,8 @@ def compute_status(ph: float, nitrogen: float) -> str:
     return "Healthy"
 
 
-@router.post("/", response_model=SoilTestResponse, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=SoilTestResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=SoilTestResponse, status_code=status.HTTP_201_CREATED, include_in_schema=False)
 def create_soil_test(
     data: SoilTestCreate,
     current_user: User = Depends(get_current_user),
@@ -67,7 +68,8 @@ def create_soil_test(
     return SoilTestResponse.model_validate(soil_test)
 
 
-@router.get("/", response_model=List[SoilTestResponse])
+@router.get("", response_model=List[SoilTestResponse])
+@router.get("/", response_model=List[SoilTestResponse], include_in_schema=False)
 def list_soil_tests(
     farm_id: Optional[int] = Query(None),
     current_user: User = Depends(get_current_user),
@@ -82,6 +84,7 @@ def list_soil_tests(
 
 
 @router.get("/stats", response_model=DashboardStats)
+@router.get("/stats/", response_model=DashboardStats, include_in_schema=False)
 def get_stats(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -103,6 +106,7 @@ def get_stats(
 
 
 @router.get("/{test_id}", response_model=SoilTestResponse)
+@router.get("/{test_id}/", response_model=SoilTestResponse, include_in_schema=False)
 def get_soil_test(
     test_id: int,
     current_user: User = Depends(get_current_user),
@@ -118,6 +122,7 @@ def get_soil_test(
 
 
 @router.delete("/{test_id}", status_code=status.HTTP_200_OK)
+@router.delete("/{test_id}/", status_code=status.HTTP_200_OK, include_in_schema=False)
 def delete_soil_test(
     test_id: int,
     current_user: User = Depends(get_current_user),

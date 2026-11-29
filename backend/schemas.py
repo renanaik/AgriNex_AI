@@ -122,6 +122,9 @@ class SoilAnalysisResponse(BaseModel):
     analyzed_at: datetime
     soil_info: Optional[Dict[str, Any]] = None
     disclaimer: Optional[str] = None
+    quality_status: Optional[str] = None
+    quality_warning: Optional[str] = None
+    confidence_warning: Optional[str] = None
 
 
 # ── Soil Image Schemas ────────────────────────────────────────────────────────
@@ -140,6 +143,8 @@ class SoilImageResponse(BaseModel):
     file_size: int
     mime_type: str
     uploaded_at: datetime
+    file_available: bool = True
+    processed_available: bool = False
     latest_analysis: Optional[SoilAnalysisResponse] = None
 
 
@@ -173,3 +178,47 @@ class DashboardStats(BaseModel):
     healthy_count: int
     attention_count: int
     poor_count: int
+
+
+# ── Combined AI Soil Health & Crop Advisory Schemas ──────────────────────────
+
+class InlineSoilTestInput(BaseModel):
+    nitrogen: float = Field(..., ge=0, le=500)
+    phosphorus: float = Field(..., ge=0, le=500)
+    potassium: float = Field(..., ge=0, le=500)
+    ph: float = Field(..., ge=0, le=14)
+    organic_matter: Optional[float] = Field(None, ge=0, le=100)
+    moisture: Optional[float] = Field(None, ge=0, le=100)
+    notes: Optional[str] = None
+
+
+class AdvisoryGenerateRequest(BaseModel):
+    farm_id: int
+    soil_image_id: Optional[int] = None
+    soil_analysis_id: Optional[int] = None
+    soil_test_id: Optional[int] = None
+    inline_soil_test: Optional[InlineSoilTestInput] = None
+    save_inline_soil_test: bool = True
+    season: Optional[str] = None
+    irrigation_available: Optional[str] = None
+
+
+class SoilAdvisoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_id: int
+    farm_id: int
+    farm_name: Optional[str] = None
+    field_name: Optional[str] = None
+    location: Optional[str] = None
+    soil_image_id: Optional[int] = None
+    soil_analysis_id: Optional[int] = None
+    soil_test_id: Optional[int] = None
+    season: Optional[str] = None
+    irrigation_available: Optional[str] = None
+    advisory_version: str
+    model_version: Optional[str] = None
+    overall_status: str
+    report_data: Dict[str, Any]
+    created_at: datetime

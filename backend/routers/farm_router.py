@@ -16,7 +16,8 @@ from routers.image_router import build_soil_image_response, build_analysis_respo
 router = APIRouter(prefix="/api/farms", tags=["Farms"])
 
 
-@router.post("/", response_model=FarmResponse, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=FarmResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=FarmResponse, status_code=status.HTTP_201_CREATED, include_in_schema=False)
 def create_farm(
     data: FarmCreate,
     current_user: User = Depends(get_current_user),
@@ -37,7 +38,8 @@ def create_farm(
     return FarmResponse.model_validate(farm)
 
 
-@router.get("/", response_model=List[FarmResponse])
+@router.get("", response_model=List[FarmResponse])
+@router.get("/", response_model=List[FarmResponse], include_in_schema=False)
 def list_farms(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -48,6 +50,7 @@ def list_farms(
 
 
 @router.get("/{farm_id}", response_model=FarmResponse)
+@router.get("/{farm_id}/", response_model=FarmResponse, include_in_schema=False)
 def get_farm(
     farm_id: int,
     current_user: User = Depends(get_current_user),
@@ -61,6 +64,7 @@ def get_farm(
 
 
 @router.put("/{farm_id}", response_model=FarmResponse)
+@router.put("/{farm_id}/", response_model=FarmResponse, include_in_schema=False)
 def update_farm(
     farm_id: int,
     data: FarmUpdate,
@@ -89,6 +93,7 @@ def update_farm(
 
 
 @router.delete("/{farm_id}", status_code=status.HTTP_200_OK)
+@router.delete("/{farm_id}/", status_code=status.HTTP_200_OK, include_in_schema=False)
 def delete_farm(
     farm_id: int,
     current_user: User = Depends(get_current_user),
@@ -107,6 +112,7 @@ def delete_farm(
 # ── Farm Historical Soil Analysis & Records Endpoints ─────────────────────────
 
 @router.get("/{farm_id}/images", response_model=List[SoilImageResponse])
+@router.get("/{farm_id}/images/", response_model=List[SoilImageResponse], include_in_schema=False)
 def get_farm_images(
     farm_id: int,
     current_user: User = Depends(get_current_user),
@@ -125,6 +131,7 @@ def get_farm_images(
 
 
 @router.get("/{farm_id}/soil-tests", response_model=List[SoilTestResponse])
+@router.get("/{farm_id}/soil-tests/", response_model=List[SoilTestResponse], include_in_schema=False)
 def get_farm_soil_tests(
     farm_id: int,
     current_user: User = Depends(get_current_user),
@@ -143,6 +150,7 @@ def get_farm_soil_tests(
 
 
 @router.get("/{farm_id}/analyses", response_model=List[SoilAnalysisResponse])
+@router.get("/{farm_id}/analyses/", response_model=List[SoilAnalysisResponse], include_in_schema=False)
 def get_farm_analyses(
     farm_id: int,
     current_user: User = Depends(get_current_user),
@@ -161,6 +169,7 @@ def get_farm_analyses(
 
 
 @router.get("/{farm_id}/latest-analysis", response_model=Optional[SoilAnalysisResponse])
+@router.get("/{farm_id}/latest-analysis/", response_model=Optional[SoilAnalysisResponse], include_in_schema=False)
 def get_farm_latest_analysis(
     farm_id: int,
     current_user: User = Depends(get_current_user),
@@ -182,6 +191,7 @@ def get_farm_latest_analysis(
 
 
 @router.get("/{farm_id}/history", response_model=FarmHistoryResponse)
+@router.get("/{farm_id}/history/", response_model=FarmHistoryResponse, include_in_schema=False)
 def get_farm_history(
     farm_id: int,
     current_user: User = Depends(get_current_user),

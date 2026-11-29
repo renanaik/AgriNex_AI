@@ -1,629 +1,678 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Sprout,
   TreePine,
   CheckCircle2,
   AlertTriangle,
   Info,
-  Calendar,
-  Layers,
   Sparkles,
-  ArrowRight,
-  TrendingUp,
+  Upload,
+  TestTube,
+  Image as ImageIcon,
+  Layers,
+  ShieldAlert,
+  ClipboardList,
+  Trash2,
+  Clock,
+  HelpCircle,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { useLanguage } from '../context/LanguageContext';
 import api from '../api/axios';
 
-// Agricultural Knowledge Base
-const CROP_DATABASE = [
-  {
-    id: 'wheat',
-    nameEn: 'Wheat (ઘઉં)',
-    nameGu: 'ઘઉં (Wheat)',
-    season: 'Rabi (Winter)',
-    seasonGu: 'રવિ (શિયાળો)',
-    idealPh: [6.0, 7.5],
-    minN: 80,
-    minP: 30,
-    minK: 120,
-    preferredSoil: ['Loamy', 'Clay', 'Silt'],
-    expectedYield: '18 - 24 quintals/acre',
-    waterRequirement: 'Medium',
-    tipsEn: 'Sow in November-December. Apply 1/3 Nitrogen at sowing and remaining in two equal splits at crown root initiation and flowering.',
-    tipsGu: 'નવેમ્બર-ડિસેમ્બરમાં વાવણી કરો. વાવણી વખતે ૧/૩ નાઇટ્રોજન અને બાકીનો બે સરખા ભાગમાં ફૂટ અને ફૂલ વખતે આપો.',
-  },
-  {
-    id: 'cotton',
-    nameEn: 'Cotton (કપાસ)',
-    nameGu: 'કપાસ (Cotton)',
-    season: 'Kharif (Monsoon)',
-    seasonGu: 'ખરીફ (ચોમાસુ)',
-    idealPh: [6.0, 8.0],
-    minN: 100,
-    minP: 40,
-    minK: 150,
-    preferredSoil: ['Clay', 'Loamy'],
-    expectedYield: '10 - 15 quintals/acre',
-    waterRequirement: 'High',
-    tipsEn: 'Deep black clay or rich loamy soil is optimal. Monitor sucking pest pressure and avoid water stagnation.',
-    tipsGu: 'ઊંડી કાળી માટી અથવા ગોરાડુ જમીન શ્રેષ્ઠ છે. ચૂસિયા જીવાતો પર નજર રાખો અને પાણી ભરાવા ન દો.',
-  },
-  {
-    id: 'groundnut',
-    nameEn: 'Groundnut (મગફળી)',
-    nameGu: 'મગફળી (Groundnut)',
-    season: 'Kharif / Summer',
-    seasonGu: 'ખરીફ / ઉનાળુ',
-    idealPh: [6.0, 7.5],
-    minN: 40, // Legume fixes nitrogen
-    minP: 40,
-    minK: 100,
-    preferredSoil: ['Sandy', 'Loamy'],
-    expectedYield: '8 - 14 quintals/acre',
-    waterRequirement: 'Medium',
-    tipsEn: 'Well-drained sandy loam soil is best for peg formation. Add gypsum at 200 kg/acre at flowering for pod filling.',
-    tipsGu: 'સૂયા બેસવા માટે સારી નિતારવાળી ગોરાડુ-રેતાળ જમીન શ્રેષ્ઠ છે. ફૂલ વખતે ૨૦૦ કિગ્રા/એકર જીપ્સમ આપવું.',
-  },
-  {
-    id: 'chickpea',
-    nameEn: 'Chickpea / Gram (ચણા)',
-    nameGu: 'ચણા (Chickpea)',
-    season: 'Rabi (Winter)',
-    seasonGu: 'રવિ (શિયાળો)',
-    idealPh: [6.0, 8.0],
-    minN: 30, // Fixes atmospheric nitrogen
-    minP: 35,
-    minK: 80,
-    preferredSoil: ['Loamy', 'Clay', 'Sandy'],
-    expectedYield: '8 - 12 quintals/acre',
-    waterRequirement: 'Low',
-    tipsEn: 'Excellent nitrogen-restoring crop for low-fertility soils. Highly drought-tolerant with low irrigation needs.',
-    tipsGu: 'ઓછી ફળદ્રુપ જમીન માટે જમીનમાં નાઇટ્રોજન પુનઃસ્થાપિત કરતો શ્રેષ્ઠ પાક. ઓછી સિંચાઈમાં પણ સારો પાકે છે.',
-  },
-  {
-    id: 'mustard',
-    nameEn: 'Mustard (રાયડો)',
-    nameGu: 'રાયડો / સરસવ (Mustard)',
-    season: 'Rabi (Winter)',
-    seasonGu: 'રવિ (શિયાળો)',
-    idealPh: [6.2, 7.8],
-    minN: 70,
-    minP: 30,
-    minK: 90,
-    preferredSoil: ['Sandy', 'Loamy'],
-    expectedYield: '7 - 10 quintals/acre',
-    waterRequirement: 'Low - Medium',
-    tipsEn: 'Requires sulfur-enriched fertilizer for high oil content. Suitable for light-to-medium soils of Gujarat/North India.',
-    tipsGu: 'તેલની ટકાવારી વધારવા સલ્ફરયુક્ત ખાતર જરૂરી છે. મધ્યમથી હલકી જમીન માટે ઉત્તમ છે.',
-  },
-  {
-    id: 'maize',
-    nameEn: 'Maize (મકાઈ)',
-    nameGu: 'મકાઈ (Maize)',
-    season: 'Kharif / Rabi',
-    seasonGu: 'ખરીફ / રવિ',
-    idealPh: [5.8, 7.5],
-    minN: 110,
-    minP: 45,
-    minK: 130,
-    preferredSoil: ['Loamy', 'Silt'],
-    expectedYield: '20 - 30 quintals/acre',
-    waterRequirement: 'Medium - High',
-    tipsEn: 'High feeder crop requiring balanced NPK. Ensure adequate drainage to avoid root suffocation.',
-    tipsGu: 'વધુ પોષક તત્ત્વો માગતો પાક. જમીનમાં પૂરતા નિતારની વ્યવસ્થા હોવી જરૂરી છે.',
-  },
-  {
-    id: 'pearl_millet',
-    nameEn: 'Bajra / Pearl Millet (બાજરી)',
-    nameGu: 'બાજરી (Pearl Millet)',
-    season: 'Kharif / Summer',
-    seasonGu: 'ખરીફ / ઉનાળુ',
-    idealPh: [6.5, 8.5],
-    minN: 50,
-    minP: 25,
-    minK: 70,
-    preferredSoil: ['Sandy', 'Loamy'],
-    expectedYield: '12 - 18 quintals/acre',
-    waterRequirement: 'Low (Drought Hardy)',
-    tipsEn: 'Extremely resilient in sandy, saline, or drought-prone soils. Ideal when water is scarce.',
-    tipsGu: 'રેતાળ અને ખારી જમીન તેમજ ઓછા વરસાદમાં પણ ટકી રહેતો ખૂબ જ સહનશીલ પાક છે.',
-  },
-  {
-    id: 'paddy',
-    nameEn: 'Paddy / Rice (ડાંગર)',
-    nameGu: 'ડાંગર / ચોખા (Paddy)',
-    season: 'Kharif (Monsoon)',
-    seasonGu: 'ખરીફ (ચોમાસુ)',
-    idealPh: [5.5, 7.2],
-    minN: 100,
-    minP: 40,
-    minK: 120,
-    preferredSoil: ['Clay', 'Silt'],
-    expectedYield: '22 - 32 quintals/acre',
-    waterRequirement: 'Very High',
-    tipsEn: 'Thrives in heavy clay soil with high water retention capacity. Maintain 2-5 cm standing water during tillering.',
-    tipsGu: 'વધુ પાણી સંગ્રહ ક્ષમતા ધરાવતી ચીકણી જમીનમાં શ્રેષ્ઠ પાકે છે.',
-  },
-];
-
 function CropAdvisory() {
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
 
   const [farms, setFarms] = useState([]);
-  const [soilTests, setSoilTests] = useState([]);
   const [selectedFarmId, setSelectedFarmId] = useState('');
-  const [selectedSeason, setSelectedSeason] = useState('all');
-  const [loading, setLoading] = useState(true);
+  const [farmImages, setFarmImages] = useState([]);
+  const [farmTests, setFarmTests] = useState([]);
+  const [savedAdvisories, setSavedAdvisories] = useState([]);
 
-  // Custom Soil Parameters (can be overridden by farmer)
-  const [customParams, setCustomParams] = useState({
-    nitrogen: 120,
-    phosphorus: 40,
-    potassium: 160,
-    ph: 6.8,
-    moisture: 25,
-    soilType: 'Loamy',
+  const [selectedImageId, setSelectedImageId] = useState('');
+  const [selectedTestId, setSelectedTestId] = useState('');
+  const [useNewTest, setUseNewTest] = useState(false);
+  const [newTest, setNewTest] = useState({
+    nitrogen: '',
+    phosphorus: '',
+    potassium: '',
+    ph: '',
+    organic_matter: '',
+    moisture: '',
   });
 
-  // Load farms & soil tests
-  useEffect(() => {
-    async function loadData() {
-      try {
-        const [farmsRes, testsRes] = await Promise.allSettled([
-          api.get('/api/farms'),
-          api.get('/api/soil-tests'),
-        ]);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [season, setSeason] = useState('');
+  const [irrigation, setIrrigation] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const [activeReport, setActiveReport] = useState(null);
+  const [loading, setLoading] = useState(true);
 
+  useEffect(() => {
+    let mounted = true;
+    async function loadInitial() {
+      try {
+        const [farmsRes, advRes] = await Promise.allSettled([
+          api.get('/api/farms'),
+          api.get('/api/advisory'),
+        ]);
+        if (!mounted) return;
         if (farmsRes.status === 'fulfilled' && Array.isArray(farmsRes.value.data)) {
-          setFarms(farmsRes.value.data);
-          if (farmsRes.value.data.length > 0) {
-            setSelectedFarmId(farmsRes.value.data[0].id.toString());
+          const flist = farmsRes.value.data;
+          setFarms(flist);
+          if (flist.length > 0) {
+            setSelectedFarmId(String(flist[0].id));
           }
         }
-
-        if (testsRes.status === 'fulfilled' && Array.isArray(testsRes.value.data)) {
-          setSoilTests(testsRes.value.data);
+        if (advRes.status === 'fulfilled' && Array.isArray(advRes.value.data)) {
+          setSavedAdvisories(advRes.value.data);
+          if (advRes.value.data.length > 0) {
+            setActiveReport(advRes.value.data[0]);
+          }
         }
       } catch (err) {
-        console.error('Failed to load advisory data', err);
+        console.error('Failed to load advisory initial data', err);
       } finally {
-        setLoading(false);
+        if (mounted) setLoading(false);
       }
     }
-
-    loadData();
+    loadInitial();
+    return () => {
+      mounted = false;
+    };
   }, []);
 
-  // Sync customParams when selectedFarm changes
+  // Whenever selectedFarmId changes, fetch images and soil tests strictly for THAT farm
   useEffect(() => {
-    if (!selectedFarmId) return;
-
-    const farmIdNum = parseInt(selectedFarmId, 10);
-    const farm = farms.find((f) => f.id === farmIdNum);
-    const testsForFarm = soilTests
-      .filter((t) => t.farm_id === farmIdNum)
-      .sort((a, b) => new Date(b.tested_at) - new Date(a.tested_at));
-
-    const latestTest = testsForFarm[0];
-
-    if (latestTest) {
-      setCustomParams({
-        nitrogen: latestTest.nitrogen,
-        phosphorus: latestTest.phosphorus,
-        potassium: latestTest.potassium,
-        ph: latestTest.ph,
-        moisture: latestTest.moisture || 25,
-        soilType: farm?.soil_type || 'Loamy',
-      });
-    } else if (farm) {
-      setCustomParams((prev) => ({
-        ...prev,
-        soilType: farm.soil_type || 'Loamy',
-      }));
+    if (!selectedFarmId) {
+      setFarmImages([]);
+      setFarmTests([]);
+      setSelectedImageId('');
+      setSelectedTestId('');
+      return;
     }
-  }, [selectedFarmId, farms, soilTests]);
-
-  // Calculate Suitability Score for each crop
-  const evaluatedCrops = useMemo(() => {
-    const { nitrogen, phosphorus, potassium, ph, soilType } = customParams;
-
-    return CROP_DATABASE.map((crop) => {
-      let score = 100;
-      const reasons = [];
-
-      // 1. pH evaluation (35% weight)
-      if (ph < crop.idealPh[0]) {
-        const diff = crop.idealPh[0] - ph;
-        score -= diff * 20;
-        reasons.push(
-          language === 'gu'
-            ? `જમીન વધુ એસિડિક છે (જરૂરી: ${crop.idealPh[0]} - ${crop.idealPh[1]})`
-            : `Soil is too acidic (needs pH ${crop.idealPh[0]} - ${crop.idealPh[1]})`
-        );
-      } else if (ph > crop.idealPh[1]) {
-        const diff = ph - crop.idealPh[1];
-        score -= diff * 18;
-        reasons.push(
-          language === 'gu'
-            ? `જમીન વધુ આલ્કલાઇન છે (જરૂરી: ${crop.idealPh[0]} - ${crop.idealPh[1]})`
-            : `Soil is too alkaline (needs pH ${crop.idealPh[0]} - ${crop.idealPh[1]})`
-        );
-      } else {
-        reasons.push(
-          language === 'gu'
-            ? `જમીનનું pH સ્તર (${ph}) આ પાક માટે ઉત્તમ છે`
-            : `Optimal soil pH (${ph}) for this crop`
-        );
+    let mounted = true;
+    async function loadFarmResources() {
+      try {
+        const [imgRes, testRes] = await Promise.allSettled([
+          api.get(`/api/farms/${selectedFarmId}/images`),
+          api.get(`/api/farms/${selectedFarmId}/soil-tests`),
+        ]);
+        if (!mounted) return;
+        const imgs = imgRes.status === 'fulfilled' && Array.isArray(imgRes.value.data) ? imgRes.value.data : [];
+        const tests = testRes.status === 'fulfilled' && Array.isArray(testRes.value.data) ? testRes.value.data : [];
+        setFarmImages(imgs);
+        setFarmTests(tests);
+        setSelectedImageId(imgs.length > 0 ? String(imgs[0].id) : '');
+        setSelectedTestId(tests.length > 0 ? String(tests[0].id) : '');
+        setUseNewTest(tests.length === 0);
+      } catch (err) {
+        console.error('Error loading farm resources', err);
       }
+    }
+    loadFarmResources();
+    return () => {
+      mounted = false;
+    };
+  }, [selectedFarmId]);
 
-      // 2. Nitrogen evaluation (25% weight)
-      if (nitrogen < crop.minN) {
-        const deficit = crop.minN - nitrogen;
-        score -= Math.min(25, (deficit / crop.minN) * 25);
-        reasons.push(
-          language === 'gu'
-            ? `નાઇટ્રોજનની ઘટ છે (${nitrogen} mg/kg, ભલામણ: ${crop.minN}+)`
-            : `Nitrogen deficit (${nitrogen} mg/kg vs ${crop.minN}+ needed)`
-        );
-      }
-
-      // 3. Phosphorus evaluation (20% weight)
-      if (phosphorus < crop.minP) {
-        const deficit = crop.minP - phosphorus;
-        score -= Math.min(20, (deficit / crop.minP) * 20);
-        reasons.push(
-          language === 'gu'
-            ? `ફોસ્ફરસ ઓછું છે (${phosphorus} mg/kg, ભલામણ: ${crop.minP}+)`
-            : `Low Phosphorus (${phosphorus} mg/kg vs ${crop.minP}+ needed)`
-        );
-      }
-
-      // 4. Potassium evaluation (10% weight)
-      if (potassium < crop.minK) {
-        const deficit = crop.minK - potassium;
-        score -= Math.min(10, (deficit / crop.minK) * 10);
-      }
-
-      // 5. Soil Type Match (10% weight)
-      if (soilType && crop.preferredSoil.includes(soilType)) {
-        score += 5;
-        reasons.push(
-          language === 'gu'
-            ? `${soilType} જમીન આ પાકના મૂળ માટે અનુકૂળ છે`
-            : `${soilType} soil structure matches root penetration needs`
-        );
-      }
-
-      const finalScore = Math.max(15, Math.min(98, Math.round(score)));
-
-      return {
-        ...crop,
-        score: finalScore,
-        reasons,
-      };
-    })
-      .filter((crop) => {
-        if (selectedSeason === 'all') return true;
-        return crop.season.toLowerCase().includes(selectedSeason.toLowerCase());
-      })
-      .sort((a, b) => b.score - a.score);
-  }, [customParams, selectedSeason, language]);
-
-  // Fertilizer recommendations
-  const fertilizerAdvice = useMemo(() => {
-    const { nitrogen, phosphorus, potassium, ph } = customParams;
-    const advice = [];
-
-    // Nitrogen advice
-    if (nitrogen < 80) {
-      advice.push({
-        title: language === 'gu' ? 'નાઇટ્રોજન પૂર્તિ (Nitrogen)' : 'Nitrogen Replenishment Needed',
-        dosage: '45 - 55 kg Urea / acre in 2 split applications',
-        dosageGu: '૪૫ - ૫૫ કિગ્રા યુરિયા / એકર (બે હપ્તામાં)',
-        desc: language === 'gu'
-          ? 'જમીનમાં નાઇટ્રોજન ઓછું છે. લીલો ખાતર (સણ/ઇકકડ) અથવા વર્મીકમ્પોસ્ટ આપવાથી નાઇટ્રોજન લાંબા સમય સુધી જળવાઈ રહેશે.'
-          : 'Low nitrogen levels detected. Apply neem-coated urea and integrate green manuring (Dhaincha/Sunhemp) to boost long-term soil fertility.',
-        priority: 'high',
+  const handleUploadNewImage = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !selectedFarmId) return;
+    setUploadingImage(true);
+    try {
+      const formData = new FormData();
+      formData.append('farm_id', selectedFarmId);
+      formData.append('file', file);
+      const res = await api.post('/api/images/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
       });
-    } else if (nitrogen > 220) {
-      advice.push({
-        title: language === 'gu' ? 'નાઇટ્રોજન વધુ છે' : 'High Nitrogen Warning',
-        dosage: 'Reduce synthetic urea by 30-40%',
-        dosageGu: 'રાસાયણિક યુરિયામાં ૩૦-૪૦% ઘટાડો કરો',
-        desc: language === 'gu'
-          ? 'વધુ પડતો નાઇટ્રોજન પાકમાં રોગ-જીવાત વધારે છે અને દાણા કરતાં પાંદડા વધુ વધારે છે.'
-          : 'Excessive nitrogen promotes vegetative growth over grain production and invites sucking pests. Cut back on urea.',
-        priority: 'medium',
-      });
+      const uploaded = res.data;
+      setFarmImages((prev) => [uploaded, ...prev]);
+      setSelectedImageId(String(uploaded.id));
+      toast.success(t('upload_success'));
+    } catch (err) {
+      toast.error(err.response?.data?.detail || t('upload_error'));
+    } finally {
+      setUploadingImage(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleGenerate = async (e) => {
+    e.preventDefault();
+    if (!selectedFarmId) {
+      toast.error(t('select_farm_required'));
+      return;
     }
 
-    // Phosphorus advice
-    if (phosphorus < 35) {
-      advice.push({
-        title: language === 'gu' ? 'ફોસ્ફરસ ખાતર (DAP / SSP)' : 'Phosphorus Supplementation',
-        dosage: '50 kg DAP or 100 kg SSP / acre at basal stage',
-        dosageGu: '૫૦ કિગ્રા ડીએપી અથવા ૧૦૦ કિગ્રા એસએસપી / એકર (વાવણી વખતે)',
-        desc: language === 'gu'
-          ? 'મૂળના વિકાસ અને દાણાની ભરાવદારતા માટે ફોસ્ફરસ જરૂરી છે. PSB (ફોસ્ફેટ સોલ્યુબિલાઇઝિંગ બેક્ટેરિયા) વાપરવાની ભલામણ છે.'
-          : 'Crucial for root proliferation and early plant vigor. Apply Phosphorus Solubilizing Bacteria (PSB) with FYM.',
-        priority: 'high',
-      });
+    const hasImage = Boolean(selectedImageId);
+    const hasExistingTest = !useNewTest && Boolean(selectedTestId);
+    const hasInlineTest =
+      useNewTest &&
+      newTest.nitrogen !== '' &&
+      newTest.phosphorus !== '' &&
+      newTest.potassium !== '' &&
+      newTest.ph !== '';
+
+    if (!hasImage && !hasExistingTest && !hasInlineTest) {
+      toast.error(t('advisory_input_required'));
+      return;
     }
 
-    // Potassium advice
-    if (potassium < 140) {
-      advice.push({
-        title: language === 'gu' ? 'પોટાશ ખાતર (MOP)' : 'Potassium / Potash Boost',
-        dosage: '25 - 35 kg MOP (Muriate of Potash) / acre',
-        dosageGu: '૨૫ - ૩૫ કિગ્રા એમઓપી / એકર',
-        desc: language === 'gu'
-          ? 'પાકમાં રોગ પ્રતિકારક શક્તિ અને દાણાની ગુણવત્તા વધારવા પોટાશ જરૂરી છે.'
-          : 'Improves drought resilience, stem strength, and disease resistance. Essential for pest defense.',
-        priority: 'medium',
-      });
+    const payload = {
+      farm_id: Number(selectedFarmId),
+      soil_image_id: hasImage ? Number(selectedImageId) : null,
+      soil_test_id: hasExistingTest ? Number(selectedTestId) : null,
+      inline_soil_test: hasInlineTest
+        ? {
+            nitrogen: Number(newTest.nitrogen),
+            phosphorus: Number(newTest.phosphorus),
+            potassium: Number(newTest.potassium),
+            ph: Number(newTest.ph),
+            organic_matter: newTest.organic_matter !== '' ? Number(newTest.organic_matter) : null,
+            moisture: newTest.moisture !== '' ? Number(newTest.moisture) : null,
+          }
+        : null,
+      save_inline_soil_test: true,
+      season: season || null,
+      irrigation_available: irrigation || null,
+    };
+
+    setGenerating(true);
+    try {
+      const res = await api.post('/api/advisory/generate', payload);
+      const created = res.data;
+      setActiveReport(created);
+      setSavedAdvisories((prev) => [created, ...prev]);
+      if (hasInlineTest && created.soil_test_id) {
+        const testRes = await api.get(`/api/farms/${selectedFarmId}/soil-tests`);
+        if (Array.isArray(testRes.data)) {
+          setFarmTests(testRes.data);
+          setSelectedTestId(String(created.soil_test_id));
+          setUseNewTest(false);
+        }
+      }
+      toast.success(t('advisory_success'));
+    } catch (err) {
+      toast.error(err.response?.data?.detail || t('advisory_error'));
+    } finally {
+      setGenerating(false);
     }
+  };
 
-    // pH adjustment
-    if (ph < 6.0) {
-      advice.push({
-        title: language === 'gu' ? 'એસિડિક જમીન સુધારણા (Soil Liming)' : 'Soil Acidity Amendment',
-        dosage: '200 - 300 kg Agricultural Lime (CaCO3) / acre',
-        dosageGu: '૨૦૦ - ૩૦૦ કિગ્રા કૃષિ ચૂનો / એકર',
-        desc: language === 'gu'
-          ? 'જમીન એસિડિક હોવાથી પોષક તત્ત્વો છોડને સરળતાથી મળતા નથી. ચૂનો ઉમેરવાથી pH નિયંત્રિત થશે.'
-          : 'Low pH restricts nutrient uptake. Apply agricultural lime 3-4 weeks prior to sowing.',
-        priority: 'high',
-      });
-    } else if (ph > 8.0) {
-      advice.push({
-        title: language === 'gu' ? 'આલ્કલાઇન જમીન સુધારણા (Gypsum)' : 'Soil Alkalinity Amendment',
-        dosage: '250 kg Agricultural Gypsum + 2 tons Farm Yard Manure / acre',
-        dosageGu: '૨૫૦ કિગ્રા જીપ્સમ + ૨ ટન છાણીયું ખાતર / એકર',
-        desc: language === 'gu'
-          ? 'જમીનમાં ક્ષાર અને આલ્કલી વધુ છે. જીપ્સમ અને દેશી છાણીયું ખાતર આપવાથી જમીન પોચી બનશે.'
-          : 'High pH locks micronutrients like Zinc and Iron. Apply gypsum and organic compost to displace sodium.',
-        priority: 'high',
-      });
+  const handleDeleteAdvisory = async (id, e) => {
+    e.stopPropagation();
+    try {
+      await api.delete(`/api/advisory/${id}`);
+      setSavedAdvisories((prev) => prev.filter((a) => a.id !== id));
+      if (activeReport?.id === id) {
+        setActiveReport(null);
+      }
+      toast.success('Advisory report deleted');
+    } catch {
+      toast.error('Failed to delete advisory report');
     }
+  };
 
-    // General FYM advice
-    advice.push({
-      title: language === 'gu' ? 'સજીવ કાર્બન સંવર્ધન (Organic Matter)' : 'Organic Carbon & Soil Health',
-      dosage: '3 - 5 tonnes Well-rotted FYM or 1.5 tonnes Vermicompost / acre',
-      dosageGu: '૩ - ૫ ટન સારું કોહવાયેલું છાણીયું ખાતર અથવા ૧.૫ ટન વર્મીકમ્પોસ્ટ',
-      desc: language === 'gu'
-        ? 'કાર્બનિક પદાર્થ જમીનમાં ભેજ સંગ્રહ ક્ષમતા વધારે છે અને સૂક્ષ્મ જીવાણુઓની પ્રવૃત્તિ તેજ બનાવે છે.'
-        : 'Restores biological microbial activity and moisture retention in the root zone.',
-      priority: 'low',
-    });
+  const getStatusClass = (status) => {
+    if (status === 'Healthy') return 'status-healthy';
+    if (status === 'Moderate') return 'status-attention';
+    if (status === 'Needs Attention') return 'status-attention';
+    return 'status-poor';
+  };
 
-    return advice;
-  }, [customParams, language]);
+  const getSuitabilityBadgeStyle = (tier) => {
+    if (tier === 'High') return { background: '#dcfce7', color: '#166534' };
+    if (tier === 'Moderate') return { background: '#fef3c7', color: '#92400e' };
+    return { background: '#fee2e2', color: '#991b1b' };
+  };
+
+  if (loading) {
+    return (
+      <div className="page-container">
+        <div className="loading-center">
+          <div className="spinner"></div>
+          <p>{t('loading')}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const rpt = activeReport?.report_data;
 
   return (
     <div className="page-container">
-      <div className="page-header-flex">
+      <div className="page-header">
         <div className="page-title-group">
           <Sprout size={26} className="title-icon" />
           <div>
-            <h1>{t('crop_advisory')}</h1>
-            <p className="subtitle">
-              {language === 'gu'
-                ? 'તમારી જમીનના પોષક તત્ત્વો આધારિત વૈજ્ઞાનિક પાક ભલામણો અને ખાતર માર્ગદર્શન'
-                : 'Scientific crop suitability, fertilizer scheduling, and soil amendments based on live soil test records'}
-            </p>
+            <h1>{t('ai_advisory_title')}</h1>
+            <p className="subtitle">{t('ai_advisory_subtitle')}</p>
           </div>
         </div>
       </div>
 
-      {/* Farm Selection & Parameters Header */}
-      <div className="advisory-control-card">
-        <div className="advisory-control-grid">
-          <div className="form-group">
-            <label htmlFor="farm-select">
-              <TreePine size={16} /> {t('select_farm')}
-            </label>
-            <select
-              id="farm-select"
-              value={selectedFarmId}
-              onChange={(e) => setSelectedFarmId(e.target.value)}
-              className="form-control"
-            >
-              <option value="">-- {t('select_farm')} --</option>
-              {farms.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.farm_name} {f.field_name ? `(${f.field_name})` : ''} - {f.soil_type || 'Field'}
-                </option>
-              ))}
-            </select>
+      {/* Input Builder Card */}
+      <div className="card" style={{ marginBottom: 24 }}>
+        <form onSubmit={handleGenerate}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
+            {/* 1. Farm Selector */}
+            <div className="form-group">
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                <TreePine size={16} /> {t('select_farm')} *
+              </label>
+              <select
+                className="form-control"
+                value={selectedFarmId}
+                onChange={(e) => setSelectedFarmId(e.target.value)}
+                required
+              >
+                <option value="">-- {t('select_farm')} --</option>
+                {farms.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.farm_name} {f.field_name ? `(${f.field_name})` : ''} {f.location ? `- ${f.location}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* 2. Season */}
+            <div className="form-group">
+              <label style={{ fontWeight: 600 }}>{t('season_label')}</label>
+              <select className="form-control" value={season} onChange={(e) => setSeason(e.target.value)}>
+                <option value="">{t('not_specified')}</option>
+                <option value="Kharif">{t('season_kharif')}</option>
+                <option value="Rabi">{t('season_rabi')}</option>
+                <option value="Summer">{t('season_summer')}</option>
+              </select>
+            </div>
+
+            {/* 3. Irrigation */}
+            <div className="form-group">
+              <label style={{ fontWeight: 600 }}>{t('irrigation_label')}</label>
+              <select className="form-control" value={irrigation} onChange={(e) => setIrrigation(e.target.value)}>
+                <option value="">{t('not_specified')}</option>
+                <option value="Yes">{t('irrigation_yes')}</option>
+                <option value="Limited">{t('irrigation_limited')}</option>
+                <option value="No">{t('irrigation_no')}</option>
+              </select>
+            </div>
           </div>
 
-          <div className="form-group">
-            <label htmlFor="season-filter">
-              <Calendar size={16} /> Filter Season
-            </label>
-            <select
-              id="season-filter"
-              value={selectedSeason}
-              onChange={(e) => setSelectedSeason(e.target.value)}
-              className="form-control"
-            >
-              <option value="all">All Seasons (બધી ઋતુઓ)</option>
-              <option value="kharif">Kharif / Monsoon (ખરીફ)</option>
-              <option value="rabi">Rabi / Winter (રવિ)</option>
-              <option value="summer">Summer / Zaid (ઉનાળુ)</option>
-            </select>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 20, marginTop: 12 }}>
+            {/* Image Selection / Upload */}
+            <div style={{ padding: 14, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, marginBottom: 8 }}>
+                <ImageIcon size={16} /> {t('select_existing_image')}
+              </label>
+              <select
+                className="form-control"
+                value={selectedImageId}
+                onChange={(e) => setSelectedImageId(e.target.value)}
+                disabled={!selectedFarmId}
+              >
+                <option value="">-- None / Skip Image --</option>
+                {farmImages.map((img) => (
+                  <option key={img.id} value={img.id}>
+                    #{img.id} {img.original_filename}
+                    {img.latest_analysis ? ` (${img.latest_analysis.predicted_soil_name} - ${img.latest_analysis.confidence}%)` : ''}
+                  </option>
+                ))}
+              </select>
+
+              <div style={{ marginTop: 10 }}>
+                <label className="secondary-btn inline-btn" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Upload size={14} />
+                  <span>{uploadingImage ? t('loading') : t('or_upload_new_image')}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleUploadNewImage}
+                    disabled={!selectedFarmId || uploadingImage}
+                    style={{ display: 'none' }}
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* Soil Test Selection / Inline Entry */}
+            <div style={{ padding: 14, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                  <TestTube size={16} /> {useNewTest ? t('or_enter_new_test') : t('select_existing_test')}
+                </label>
+                <button
+                  type="button"
+                  className="text-link"
+                  style={{ fontSize: 12, background: 'none', border: 'none', cursor: 'pointer', color: '#15803d', fontWeight: 600 }}
+                  onClick={() => setUseNewTest((prev) => !prev)}
+                >
+                  {useNewTest ? t('select_existing_test') : t('or_enter_new_test')}
+                </button>
+              </div>
+
+              {!useNewTest ? (
+                <select
+                  className="form-control"
+                  value={selectedTestId}
+                  onChange={(e) => setSelectedTestId(e.target.value)}
+                  disabled={!selectedFarmId}
+                >
+                  <option value="">-- None / Skip Soil Test --</option>
+                  {farmTests.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      Test #{st.id} ({new Date(st.tested_at).toLocaleDateString()}) — N:{st.nitrogen} P:{st.phosphorus} K:{st.potassium} pH:{st.ph}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="500"
+                    className="form-control"
+                    placeholder="N (mg/kg)*"
+                    value={newTest.nitrogen}
+                    onChange={(e) => setNewTest({ ...newTest, nitrogen: e.target.value })}
+                  />
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="500"
+                    className="form-control"
+                    placeholder="P (mg/kg)*"
+                    value={newTest.phosphorus}
+                    onChange={(e) => setNewTest({ ...newTest, phosphorus: e.target.value })}
+                  />
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="500"
+                    className="form-control"
+                    placeholder="K (mg/kg)*"
+                    value={newTest.potassium}
+                    onChange={(e) => setNewTest({ ...newTest, potassium: e.target.value })}
+                  />
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="14"
+                    className="form-control"
+                    placeholder="pH*"
+                    value={newTest.ph}
+                    onChange={(e) => setNewTest({ ...newTest, ph: e.target.value })}
+                  />
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="100"
+                    className="form-control"
+                    placeholder="OM (%)"
+                    value={newTest.organic_matter}
+                    onChange={(e) => setNewTest({ ...newTest, organic_matter: e.target.value })}
+                  />
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="100"
+                    className="form-control"
+                    placeholder="Moisture (%)"
+                    value={newTest.moisture}
+                    onChange={(e) => setNewTest({ ...newTest, moisture: e.target.value })}
+                  />
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="form-group">
-            <label htmlFor="soil-type">
-              <Layers size={16} /> {t('soil_type')}
-            </label>
-            <select
-              id="soil-type"
-              value={customParams.soilType}
-              onChange={(e) => setCustomParams((prev) => ({ ...prev, soilType: e.target.value }))}
-              className="form-control"
-            >
-              <option value="Loamy">Loamy (ગોરાડુ)</option>
-              <option value="Clay">Clay (ચીકણી / કાળી)</option>
-              <option value="Sandy">Sandy (રેતાળ)</option>
-              <option value="Silt">Silt (કાંપવાળી)</option>
-              <option value="Peaty">Peaty (પીટ)</option>
-            </select>
+          <div style={{ marginTop: 18, display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" className="primary-btn inline-btn" disabled={generating || !selectedFarmId}>
+              <Sparkles size={16} />
+              <span>{generating ? t('generating_advisory') : t('generate_advisory')}</span>
+            </button>
           </div>
-        </div>
-
-        {/* Live Soil Nutrient Sliders / Quick Adjust */}
-        <div className="nutrient-pills-bar">
-          <div className="nutrient-chip">
-            <span className="chip-label">pH:</span>
-            <input
-              type="number"
-              step="0.1"
-              min="4"
-              max="10"
-              value={customParams.ph}
-              onChange={(e) => setCustomParams((prev) => ({ ...prev, ph: parseFloat(e.target.value) || 7 }))}
-              className="chip-input"
-            />
-          </div>
-
-          <div className="nutrient-chip">
-            <span className="chip-label">N:</span>
-            <input
-              type="number"
-              value={customParams.nitrogen}
-              onChange={(e) => setCustomParams((prev) => ({ ...prev, nitrogen: parseFloat(e.target.value) || 0 }))}
-              className="chip-input"
-            />
-            <span className="chip-unit">mg/kg</span>
-          </div>
-
-          <div className="nutrient-chip">
-            <span className="chip-label">P:</span>
-            <input
-              type="number"
-              value={customParams.phosphorus}
-              onChange={(e) => setCustomParams((prev) => ({ ...prev, phosphorus: parseFloat(e.target.value) || 0 }))}
-              className="chip-input"
-            />
-            <span className="chip-unit">mg/kg</span>
-          </div>
-
-          <div className="nutrient-chip">
-            <span className="chip-label">K:</span>
-            <input
-              type="number"
-              value={customParams.potassium}
-              onChange={(e) => setCustomParams((prev) => ({ ...prev, potassium: parseFloat(e.target.value) || 0 }))}
-              className="chip-input"
-            />
-            <span className="chip-unit">mg/kg</span>
-          </div>
-
-          <div className="nutrient-chip">
-            <span className="chip-label">Moisture:</span>
-            <input
-              type="number"
-              value={customParams.moisture}
-              onChange={(e) => setCustomParams((prev) => ({ ...prev, moisture: parseFloat(e.target.value) || 0 }))}
-              className="chip-input"
-            />
-            <span className="chip-unit">%</span>
-          </div>
-        </div>
+        </form>
       </div>
 
-      {/* Main Section: Top Recommended Crops */}
-      <div className="advisory-section">
-        <div className="section-heading">
-          <h2>
-            <Sparkles size={20} className="title-icon" /> Top Suitable Crops (શ્રેષ્ઠ પાક ભલામણ)
-          </h2>
-          <span className="text-muted">Ranked by nutrient & soil compatibility score</span>
-        </div>
+      {/* Main Unified 8-Section Advisory Report */}
+      {activeReport && rpt && (
+        <div className="card" style={{ marginBottom: 24 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, borderBottom: '1px solid #e2e8f0', paddingBottom: 14, marginBottom: 18 }}>
+            <div>
+              <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <ClipboardList size={22} color="#15803d" />
+                {t('ai_advisory_title')} #{activeReport.id}
+              </h2>
+              <small style={{ color: '#64748b' }}>
+                {rpt.soil_overview?.farm_name} • {new Date(activeReport.created_at).toLocaleString()}
+              </small>
+            </div>
+            <span className={`status-badge ${getStatusClass(activeReport.overall_status)}`}>
+              {activeReport.overall_status}
+            </span>
+          </div>
 
-        <div className="crop-cards-grid">
-          {evaluatedCrops.map((crop) => (
-            <div key={crop.id} className="crop-recommendation-card">
-              <div className="crop-card-top">
-                <div>
-                  <h3 className="crop-name">
-                    {language === 'gu' ? crop.nameGu : crop.nameEn}
-                  </h3>
-                  <span className="crop-season-pill">
-                    {language === 'gu' ? crop.seasonGu : crop.season}
-                  </span>
-                </div>
+          {/* 1. Soil Overview */}
+          <section style={{ marginBottom: 22 }}>
+            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_soil_overview')}</h3>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, background: '#f0fdf4', padding: 14, borderRadius: 10 }}>
+              <div><strong>{t('farm_name')}:</strong> {rpt.soil_overview?.farm_name}</div>
+              <div><strong>{t('location')}:</strong> {rpt.soil_overview?.location || t('not_specified')}</div>
+              <div><strong>AI Soil Class:</strong> {rpt.soil_overview?.ai_predicted_soil_type || 'N/A'} {rpt.soil_overview?.ai_confidence ? `(${rpt.soil_overview.ai_confidence}%)` : ''}</div>
+              <div><strong>{t('season_label')}:</strong> {rpt.soil_overview?.season}</div>
+              <div><strong>{t('irrigation_label')}:</strong> {rpt.soil_overview?.irrigation_available}</div>
+            </div>
+          </section>
 
-                <div className={`match-score-badge ${crop.score >= 80 ? 'high-match' : crop.score >= 60 ? 'medium-match' : 'low-match'}`}>
-                  <span className="score-num">{crop.score}%</span>
-                  <span className="score-label">Match</span>
-                </div>
+          {/* 2. Image-Based Observations */}
+          <section style={{ marginBottom: 22 }}>
+            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_image_observations')}</h3>
+            <div style={{ padding: 14, border: '1px solid #e2e8f0', borderRadius: 10 }}>
+              <p><strong>Colour & Appearance:</strong> {rpt.image_observations?.colour_appearance}</p>
+              <p><strong>Surface Texture:</strong> {rpt.image_observations?.surface_texture}</p>
+              <p><strong>Moisture Visual Cue:</strong> {rpt.image_observations?.moisture_visual_cue}</p>
+              <p><strong>Crusting / Compaction Cue:</strong> {rpt.image_observations?.crusting_compaction_cue}</p>
+              <p><strong>Debris / Stones Cue:</strong> {rpt.image_observations?.debris_stones_cue}</p>
+              <p style={{ fontSize: 12, color: '#64748b', marginTop: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Info size={14} /> {rpt.image_observations?.limitation_note}
+              </p>
+            </div>
+          </section>
+
+          {/* 3. Soil Test Interpretation */}
+          <section style={{ marginBottom: 22 }}>
+            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_soil_test_interp')}</h3>
+            {rpt.soil_test_interpretation?.test_provided ? (
+              <div style={{ overflowX: 'auto' }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Parameter</th>
+                      <th>Measured</th>
+                      <th>Status</th>
+                      <th>Interpretation</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(rpt.soil_test_interpretation.parameters || {}).map(([key, info]) => (
+                      <tr key={key}>
+                        <td style={{ textTransform: 'capitalize', fontWeight: 600 }}>{key.replace('_', ' ')}</td>
+                        <td>{info.value !== null && info.value !== undefined ? `${info.value} ${info.unit}` : 'Not provided'}</td>
+                        <td>{info.status}</td>
+                        <td>{info.note}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <small style={{ color: '#64748b', display: 'block', marginTop: 6 }}>{rpt.soil_test_interpretation.reference_note}</small>
               </div>
+            ) : (
+              <p style={{ color: '#64748b' }}>No soil test readings provided.</p>
+            )}
+          </section>
 
-              <div className="crop-meta-row">
-                <div className="meta-col">
-                  <span className="meta-title">Est. Yield</span>
-                  <span className="meta-val">{crop.expectedYield}</span>
-                </div>
-                <div className="meta-col">
-                  <span className="meta-title">Water Req.</span>
-                  <span className="meta-val">{crop.waterRequirement}</span>
-                </div>
-                <div className="meta-col">
-                  <span className="meta-title">Ideal pH</span>
-                  <span className="meta-val">{crop.idealPh[0]} - {crop.idealPh[1]}</span>
-                </div>
+          {/* 4. Combined Soil Health Assessment */}
+          <section style={{ marginBottom: 22 }}>
+            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_combined_assessment')}</h3>
+            <div style={{ padding: 14, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <p style={{ fontWeight: 600, marginBottom: 8 }}>{rpt.combined_assessment?.summary}</p>
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {(rpt.combined_assessment?.cross_source_synthesis || []).map((note, idx) => (
+                  <li key={idx} style={{ marginBottom: 4 }}>{note}</li>
+                ))}
+              </ul>
+            </div>
+          </section>
+
+          {/* 5. Identified Soil Problems */}
+          <section style={{ marginBottom: 22 }}>
+            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_identified_problems')}</h3>
+            {(rpt.identified_problems || []).length === 0 ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#166534' }}>
+                <CheckCircle2 size={18} /> No major soil problems identified.
               </div>
-
-              <div className="crop-reasons-list">
-                {crop.reasons.map((r, i) => (
-                  <div key={i} className="crop-reason-item">
-                    <CheckCircle2 size={14} className="reason-check-icon" />
-                    <span>{r}</span>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
+                {rpt.identified_problems.map((p, idx) => (
+                  <div key={idx} style={{ padding: 12, borderRadius: 8, border: '1px solid #fecaca', background: '#fef2f2' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, color: '#991b1b' }}>
+                      <span><AlertTriangle size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} />{p.title}</span>
+                      <span style={{ fontSize: 12 }}>{p.severity}</span>
+                    </div>
+                    <p style={{ fontSize: 13, margin: '6px 0 0', color: '#7f1d1d' }}>{p.evidence}</p>
                   </div>
                 ))}
               </div>
+            )}
+          </section>
 
-              <div className="crop-card-footer">
-                <p className="crop-tip-text">
-                  <strong>Advice: </strong>
-                  {language === 'gu' ? crop.tipsGu : crop.tipsEn}
-                </p>
+          {/* 6. Recommended Crops */}
+          <section style={{ marginBottom: 22 }}>
+            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_recommended_crops')}</h3>
+            {(rpt.recommended_crops?.qualifications || []).length > 0 && (
+              <div style={{ padding: 10, borderRadius: 8, background: '#fffbeb', border: '1px solid #fde68a', marginBottom: 12, fontSize: 13 }}>
+                {(rpt.recommended_crops.qualifications || []).map((q, i) => (
+                  <div key={i}>• {q}</div>
+                ))}
               </div>
+            )}
+            <div className="advisory-grid">
+              {(rpt.recommended_crops?.crops || []).map((crop, idx) => (
+                <div key={idx} className="crop-card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <h4 style={{ margin: 0 }}>{crop.crop_name}</h4>
+                    <span style={{ fontSize: 12, fontWeight: 600, padding: '3px 8px', borderRadius: 999, ...getSuitabilityBadgeStyle(crop.suitability) }}>
+                      {crop.suitability}
+                    </span>
+                  </div>
+                  <p style={{ fontSize: 13, margin: '8px 0' }}>{crop.why_suitable}</p>
+                  <div style={{ fontSize: 12, color: '#334155' }}>
+                    <p><strong>Supporting:</strong> {(crop.supporting_characteristics || []).join('; ')}</p>
+                    <p><strong>Constraints:</strong> {(crop.affecting_problems || []).join('; ')}</p>
+                    <p><strong>Nutrients:</strong> {crop.nutrient_requirements}</p>
+                    <p><strong>Pre-cultivation:</strong> {(crop.pre_cultivation_improvements || []).join('; ')}</p>
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </div>
+            <small style={{ color: '#64748b', display: 'block', marginTop: 8 }}>{rpt.recommended_crops?.disclaimer}</small>
+          </section>
 
-      {/* Fertilizer & Soil Health Amendments */}
-      <div className="content-section">
-        <div className="section-heading">
-          <h2>
-            <TrendingUp size={20} className="title-icon" /> Fertilizer & Soil Amendment Schedule
-          </h2>
-          <span className="text-muted">Targeted recommendations based on nutrient deficits</span>
-        </div>
-
-        <div className="fertilizer-cards-grid">
-          {fertilizerAdvice.map((item, idx) => (
-            <div key={idx} className={`fertilizer-card priority-${item.priority}`}>
-              <div className="fert-header">
-                <h4>{item.title}</h4>
-                <span className={`priority-tag ${item.priority}`}>
-                  {item.priority === 'high' ? 'High Priority' : item.priority === 'medium' ? 'Recommended' : 'Maintenance'}
-                </span>
-              </div>
-              <div className="fert-dosage-box">
-                <strong>Recommended Dosage: </strong>
-                <span>{language === 'gu' ? item.dosageGu : item.dosage}</span>
-              </div>
-              <p className="fert-desc">{item.desc}</p>
+          {/* 7. Soil Improvement Plan */}
+          <section style={{ marginBottom: 22 }}>
+            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_improvement_plan')}</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {(rpt.soil_improvement_plan || []).map((item, idx) => (
+                <div key={idx} style={{ padding: 14, borderRadius: 10, border: '1px solid #bbf7d0', background: '#f0fdf4' }}>
+                  <h4 style={{ margin: '0 0 8px', color: '#166534' }}>{item.problem}</h4>
+                  <p style={{ margin: '4px 0', fontSize: 13 }}><strong>{t('what_to_do')}:</strong> {item.what_to_do}</p>
+                  <p style={{ margin: '4px 0', fontSize: 13 }}><strong>{t('why_needed')}:</strong> {item.why_needed}</p>
+                  <p style={{ margin: '4px 0', fontSize: 13 }}><strong>{t('how_it_helps')}:</strong> {item.how_it_helps}</p>
+                  <p style={{ margin: '4px 0', fontSize: 13 }}><strong>{t('when_to_do')}:</strong> {item.when_to_do}</p>
+                  <p style={{ margin: '4px 0', fontSize: 13, color: '#92400e' }}>
+                    <ShieldAlert size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                    <strong>{t('precautions')}:</strong> {item.precautions}
+                  </p>
+                </div>
+              ))}
             </div>
-          ))}
+          </section>
+
+          {/* 8. Additional Tests or Information Needed */}
+          <section>
+            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_additional_info')}</h3>
+            {(rpt.additional_info_needed || []).length === 0 ? (
+              <p style={{ color: '#166534' }}>All key soil, location, and crop context inputs were provided.</p>
+            ) : (
+              <ul style={{ margin: 0, paddingLeft: 18, color: '#475569' }}>
+                {rpt.additional_info_needed.map((u, idx) => (
+                  <li key={idx} style={{ marginBottom: 4 }}>
+                    <HelpCircle size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                    {u}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
+      )}
+
+      {/* Saved Advisory Reports List */}
+      <div className="card">
+        <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+          <Layers size={18} /> {t('saved_advisories')} ({savedAdvisories.length})
+        </h3>
+        {savedAdvisories.length === 0 ? (
+          <p style={{ color: '#64748b' }}>{t('no_saved_advisories')}</p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {savedAdvisories.map((adv) => (
+              <div
+                key={adv.id}
+                onClick={() => setActiveReport(adv)}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: '10px 14px',
+                  borderRadius: 8,
+                  border: activeReport?.id === adv.id ? '2px solid #16a34a' : '1px solid #e2e8f0',
+                  background: activeReport?.id === adv.id ? '#f0fdf4' : '#fff',
+                  cursor: 'pointer',
+                }}
+              >
+                <div>
+                  <strong>Advisory #{adv.id} — {adv.farm_name || `Farm #${adv.farm_id}`}</strong>
+                  <div style={{ fontSize: 12, color: '#64748b', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Clock size={12} /> {new Date(adv.created_at).toLocaleString()}
+                    {adv.report_data?.soil_overview?.ai_predicted_soil_type && (
+                      <span>• {adv.report_data.soil_overview.ai_predicted_soil_type}</span>
+                    )}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span className={`status-badge ${getStatusClass(adv.overall_status)}`}>{adv.overall_status}</span>
+                  <button
+                    type="button"
+                    className="delete-icon-btn"
+                    onClick={(e) => handleDeleteAdvisory(adv.id, e)}
+                    title={t('delete')}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

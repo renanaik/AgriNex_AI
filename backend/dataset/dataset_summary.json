@@ -1,0 +1,23 @@
+{
+  "total_curated_images": 0,
+  "verified_real_photographs": 0,
+  "unverified_or_synthetic_in_curated": 0,
+  "rejected_count": 0,
+  "counts_by_class": {
+    "Alluvial_Soil": 0,
+    "Arid_Soil": 0,
+    "Black_Soil": 0,
+    "Laterite_Soil": 0,
+    "Mountain_Soil": 0,
+    "Red_Soil": 0,
+    "Yellow_Soil": 0
+  },
+  "counts_by_source": {},
+  "counts_by_licence": {},
+  "counts_by_split": {
+    "train": 0,
+    "validation": 0,
+    "test": 0
+  },
+  "rejected": []
+}

@@ -21,6 +21,7 @@ class User(Base):
     soil_tests = relationship("SoilTest", back_populates="user", cascade="all, delete-orphan")
     soil_images = relationship("SoilImage", back_populates="user", cascade="all, delete-orphan")
     soil_analyses = relationship("SoilAnalysis", back_populates="user", cascade="all, delete-orphan")
+    soil_advisories = relationship("SoilAdvisory", back_populates="user", cascade="all, delete-orphan")
 
 
 class Farm(Base):
@@ -39,6 +40,7 @@ class Farm(Base):
     soil_tests = relationship("SoilTest", back_populates="farm", cascade="all, delete-orphan")
     soil_images = relationship("SoilImage", back_populates="farm", cascade="all, delete-orphan")
     soil_analyses = relationship("SoilAnalysis", back_populates="farm", cascade="all, delete-orphan")
+    soil_advisories = relationship("SoilAdvisory", back_populates="farm", cascade="all, delete-orphan")
 
 
 class SoilTest(Base):
@@ -100,10 +102,34 @@ class SoilAnalysis(Base):
     confidence = Column(Float, nullable=False)
     probabilities = Column(JSON, nullable=False)
     model_name = Column(String(100), default="MobileNetV3-Small", nullable=False)
-    model_version = Column(String(50), default="1.0.0", nullable=True)
+    model_version = Column(String(50), default="1.0.0-colab", nullable=True)
     analysis_status = Column(String(20), default="completed", nullable=False)
     analyzed_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     image = relationship("SoilImage", back_populates="analyses")
     user = relationship("User", back_populates="soil_analyses")
     farm = relationship("Farm", back_populates="soil_analyses")
+
+
+class SoilAdvisory(Base):
+    __tablename__ = "soil_advisories"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id = Column(Integer, ForeignKey("farms.id", ondelete="CASCADE"), nullable=False, index=True)
+    soil_image_id = Column(Integer, ForeignKey("soil_images.id", ondelete="SET NULL"), nullable=True, index=True)
+    soil_analysis_id = Column(Integer, ForeignKey("soil_analyses.id", ondelete="SET NULL"), nullable=True, index=True)
+    soil_test_id = Column(Integer, ForeignKey("soil_tests.id", ondelete="SET NULL"), nullable=True, index=True)
+    season = Column(String(50), nullable=True)
+    irrigation_available = Column(String(50), nullable=True)
+    advisory_version = Column(String(50), default="1.0.0-agronomic-rules", nullable=False)
+    model_version = Column(String(50), nullable=True)
+    overall_status = Column(String(50), nullable=False)
+    report_data = Column(JSON, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    user = relationship("User", back_populates="soil_advisories")
+    farm = relationship("Farm", back_populates="soil_advisories")
+    soil_image = relationship("SoilImage", foreign_keys=[soil_image_id])
+    soil_analysis = relationship("SoilAnalysis", foreign_keys=[soil_analysis_id])
+    soil_test = relationship("SoilTest", foreign_keys=[soil_test_id])

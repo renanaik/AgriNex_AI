@@ -1,0 +1,1065 @@
+{
+  "color_correction": {
+    "stats": {
+      "Alluvial_Soil": {
+        "original": {
+          "rgb_mean": [
+            174.54,
+            164.46,
+            144.66
+          ],
+          "rgb_std": [
+            8.19,
+            8.14,
+            8.25
+          ],
+          "lab_mean": [
+            173.22,
+            128.27,
+            139.62
+          ],
+          "lab_std": [
+            7.6,
+            1.86,
+            1.77
+          ]
+        },
+        "gw_only": {
+          "rgb_mean": [
+            171.09,
+            164.1,
+            151.42
+          ],
+          "rgb_std": [
+            6.41,
+            6.52,
+            6.7
+          ],
+          "lab_mean": [
+            172.51,
+            128.3,
+            135.46
+          ],
+          "lab_std": [
+            6.02,
+            1.59,
+            1.61
+          ]
+        },
+        "clahe_2_0_only": {
+          "rgb_mean": [
+            188.51,
+            178.24,
+            158.08
+          ],
+          "rgb_std": [
+            10.69,
+            10.9,
+            10.41
+          ],
+          "lab_mean": [
+            186.14,
+            128.27,
+            139.61
+          ],
+          "lab_std": [
+            10.06,
+            1.59,
+            1.54
+          ]
+        },
+        "combined_wb35_clahe2": {
+          "rgb_mean": [
+            183.6,
+            176.47,
+            163.63
+          ],
+          "rgb_std": [
+            10.61,
+            10.93,
+            10.72
+          ],
+          "lab_mean": [
+            184.25,
+            128.31,
+            135.46
+          ],
+          "lab_std": [
+            10.11,
+            1.6,
+            1.61
+          ]
+        },
+        "conservative_clahe1_nowb": {
+          "rgb_mean": [
+            181.16,
+            171.01,
+            151.01
+          ],
+          "rgb_std": [
+            8.41,
+            8.51,
+            8.24
+          ],
+          "lab_mean": [
+            179.32,
+            128.27,
+            139.61
+          ],
+          "lab_std": [
+            7.87,
+            1.59,
+            1.54
+          ]
+        },
+        "delta_lab_combined": [
+          11.03,
+          0.04,
+          -4.16
+        ],
+        "delta_lab_conservative": [
+          6.1,
+          0.0,
+          -0.01
+        ]
+      },
+      "Arid_Soil": {
+        "original": {
+          "rgb_mean": [
+            209.51,
+            179.6,
+            139.41
+          ],
+          "rgb_std": [
+            8.25,
+            8.16,
+            8.26
+          ],
+          "lab_mean": [
+            190.92,
+            132.97,
+            152.51
+          ],
+          "lab_std": [
+            7.44,
+            1.8,
+            1.65
+          ]
+        },
+        "gw_only": {
+          "rgb_mean": [
+            197.8,
+            178.05,
+            152.14
+          ],
+          "rgb_std": [
+            6.24,
+            6.4,
+            6.79
+          ],
+          "lab_mean": [
+            187.75,
+            131.0,
+            143.81
+          ],
+          "lab_std": [
+            5.79,
+            1.52,
+            1.56
+          ]
+        },
+        "clahe_2_0_only": {
+          "rgb_mean": [
+            221.17,
+            190.82,
+            150.19
+          ],
+          "rgb_std": [
+            10.25,
+            10.28,
+            9.72
+          ],
+          "lab_mean": [
+            201.25,
+            132.95,
+            152.52
+          ],
+          "lab_std": [
+            9.32,
+            1.54,
+            1.41
+          ]
+        },
+        "combined_wb35_clahe2": {
+          "rgb_mean": [
+            209.59,
+            189.51,
+            163.34
+          ],
+          "rgb_std": [
+            10.09,
+            10.38,
+            10.37
+          ],
+          "lab_mean": [
+            198.45,
+            130.99,
+            143.81
+          ],
+          "lab_std": [
+            9.43,
+            1.52,
+            1.56
+          ]
+        },
+        "conservative_clahe1_nowb": {
+          "rgb_mean": [
+            215.02,
+            184.93,
+            144.57
+          ],
+          "rgb_std": [
+            8.18,
+            8.14,
+            7.83
+          ],
+          "lab_mean": [
+            195.78,
+            132.96,
+            152.52
+          ],
+          "lab_std": [
+            7.38,
+            1.53,
+            1.41
+          ]
+        },
+        "delta_lab_combined": [
+          7.53,
+          -1.98,
+          -8.7
+        ],
+        "delta_lab_conservative": [
+          4.86,
+          -0.01,
+          0.01
+        ]
+      },
+      "Black_Soil": {
+        "original": {
+          "rgb_mean": [
+            44.23,
+            39.39,
+            37.24
+          ],
+          "rgb_std": [
+            8.21,
+            8.11,
+            8.21
+          ],
+          "lab_mean": [
+            41.48,
+            129.82,
+            130.24
+          ],
+          "lab_std": [
+            9.49,
+            2.38,
+            2.24
+          ]
+        },
+        "gw_only": {
+          "rgb_mean": [
+            48.4,
+            45.58,
+            44.02
+          ],
+          "rgb_std": [
+            6.32,
+            6.37,
+            6.54
+          ],
+          "lab_mean": [
+            48.4,
+            129.0,
+            129.45
+          ],
+          "lab_std": [
+            7.32,
+            2.05,
+            2.01
+          ]
+        },
+        "clahe_2_0_only": {
+          "rgb_mean": [
+            63.71,
+            58.64,
+            56.29
+          ],
+          "rgb_std": [
+            11.45,
+            11.47,
+            11.12
+          ],
+          "lab_mean": [
+            63.97,
+            129.77,
+            130.23
+          ],
+          "lab_std": [
+            12.88,
+            2.04,
+            1.94
+          ]
+        },
+        "combined_wb35_clahe2": {
+          "rgb_mean": [
+            61.69,
+            58.75,
+            57.11
+          ],
+          "rgb_std": [
+            11.24,
+            11.49,
+            11.3
+          ],
+          "lab_mean": [
+            63.62,
+            128.98,
+            129.46
+          ],
+          "lab_std": [
+            12.87,
+            2.02,
+            1.99
+          ]
+        },
+        "conservative_clahe1_nowb": {
+          "rgb_mean": [
+            55.63,
+            50.68,
+            48.4
+          ],
+          "rgb_std": [
+            8.28,
+            8.22,
+            8.06
+          ],
+          "lab_mean": [
+            54.88,
+            129.76,
+            130.23
+          ],
+          "lab_std": [
+            9.36,
+            2.04,
+            1.95
+          ]
+        },
+        "delta_lab_combined": [
+          22.14,
+          -0.84,
+          -0.78
+        ],
+        "delta_lab_conservative": [
+          13.4,
+          -0.06,
+          -0.01
+        ]
+      },
+      "Laterite_Soil": {
+        "original": {
+          "rgb_mean": [
+            177.43,
+            64.4,
+            44.49
+          ],
+          "rgb_std": [
+            7.94,
+            7.87,
+            7.97
+          ],
+          "lab_mean": [
+            110.32,
+            172.86,
+            164.07
+          ],
+          "lab_std": [
+            6.94,
+            1.62,
+            1.9
+          ]
+        },
+        "gw_only": {
+          "rgb_mean": [
+            152.7,
+            78.69,
+            65.49
+          ],
+          "rgb_std": [
+            5.75,
+            6.81,
+            7.72
+          ],
+          "lab_mean": [
+            107.85,
+            157.57,
+            149.77
+          ],
+          "lab_std": [
+            6.1,
+            1.84,
+            2.4
+          ]
+        },
+        "clahe_2_0_only": {
+          "rgb_mean": [
+            196.2,
+            80.69,
+            58.51
+          ],
+          "rgb_std": [
+            11.83,
+            10.61,
+            9.66
+          ],
+          "lab_mean": [
+            125.96,
+            172.86,
+            164.08
+          ],
+          "lab_std": [
+            9.93,
+            1.4,
+            1.55
+          ]
+        },
+        "combined_wb35_clahe2": {
+          "rgb_mean": [
+            167.69,
+            91.74,
+            77.82
+          ],
+          "rgb_std": [
+            11.19,
+            11.69,
+            11.98
+          ],
+          "lab_mean": [
+            121.28,
+            157.57,
+            149.76
+          ],
+          "lab_std": [
+            11.02,
+            1.84,
+            2.4
+          ]
+        },
+        "conservative_clahe1_nowb": {
+          "rgb_mean": [
+            186.99,
+            72.71,
+            51.56
+          ],
+          "rgb_std": [
+            8.44,
+            7.73,
+            7.15
+          ],
+          "lab_mean": [
+            118.28,
+            172.86,
+            164.07
+          ],
+          "lab_std": [
+            7.09,
+            1.39,
+            1.55
+          ]
+        },
+        "delta_lab_combined": [
+          10.96,
+          -15.29,
+          -14.31
+        ],
+        "delta_lab_conservative": [
+          7.96,
+          0.0,
+          0.0
+        ]
+      },
+      "Mountain_Soil": {
+        "original": {
+          "rgb_mean": [
+            84.7,
+            59.47,
+            44.8
+          ],
+          "rgb_std": [
+            8.24,
+            8.16,
+            8.28
+          ],
+          "lab_mean": [
+            70.22,
+            137.01,
+            141.48
+          ],
+          "lab_std": [
+            8.83,
+            2.2,
+            2.11
+          ]
+        },
+        "gw_only": {
+          "rgb_mean": [
+            81.77,
+            65.31,
+            55.36
+          ],
+          "rgb_std": [
+            6.06,
+            6.53,
+            7.0
+          ],
+          "lab_mean": [
+            74.26,
+            133.44,
+            136.75
+          ],
+          "lab_std": [
+            6.86,
+            1.9,
+            2.07
+          ]
+        },
+        "clahe_2_0_only": {
+          "rgb_mean": [
+            103.07,
+            76.5,
+            61.15
+          ],
+          "rgb_std": [
+            11.26,
+            11.03,
+            10.52
+          ],
+          "lab_mean": [
+            89.02,
+            136.97,
+            141.49
+          ],
+          "lab_std": [
+            11.63,
+            1.91,
+            1.83
+          ]
+        },
+        "combined_wb35_clahe2": {
+          "rgb_mean": [
+            94.84,
+            77.76,
+            67.53
+          ],
+          "rgb_std": [
+            10.76,
+            11.26,
+            11.27
+          ],
+          "lab_mean": [
+            87.91,
+            133.43,
+            136.74
+          ],
+          "lab_std": [
+            11.81,
+            1.89,
+            2.07
+          ]
+        },
+        "conservative_clahe1_nowb": {
+          "rgb_mean": [
+            94.84,
+            68.86,
+            53.77
+          ],
+          "rgb_std": [
+            8.23,
+            8.08,
+            7.82
+          ],
+          "lab_mean": [
+            80.69,
+            136.97,
+            141.48
+          ],
+          "lab_std": [
+            8.55,
+            1.91,
+            1.84
+          ]
+        },
+        "delta_lab_combined": [
+          17.69,
+          -3.58,
+          -4.74
+        ],
+        "delta_lab_conservative": [
+          10.47,
+          -0.04,
+          0.0
+        ]
+      },
+      "Red_Soil": {
+        "original": {
+          "rgb_mean": [
+            184.56,
+            74.51,
+            54.43
+          ],
+          "rgb_std": [
+            8.03,
+            7.93,
+            8.04
+          ],
+          "lab_mean": [
+            118.22,
+            171.26,
+            162.32
+          ],
+          "lab_std": [
+            7.08,
+            1.68,
+            1.9
+          ]
+        },
+        "gw_only": {
+          "rgb_mean": [
+            159.89,
+            87.9,
+            74.65
+          ],
+          "rgb_std": [
+            5.66,
+            6.59,
+            7.31
+          ],
+          "lab_mean": [
+            116.16,
+            156.22,
+            148.75
+          ],
+          "lab_std": [
+            5.9,
+            1.77,
+            2.18
+          ]
+        },
+        "clahe_2_0_only": {
+          "rgb_mean": [
+            201.61,
+            89.17,
+            67.42
+          ],
+          "rgb_std": [
+            11.05,
+            9.81,
+            9.24
+          ],
+          "lab_mean": [
+            132.45,
+            171.26,
+            162.3
+          ],
+          "lab_std": [
+            9.35,
+            1.41,
+            1.53
+          ]
+        },
+        "combined_wb35_clahe2": {
+          "rgb_mean": [
+            173.9,
+            100.24,
+            86.38
+          ],
+          "rgb_std": [
+            10.52,
+            10.98,
+            11.22
+          ],
+          "lab_mean": [
+            128.72,
+            156.22,
+            148.75
+          ],
+          "lab_std": [
+            10.34,
+            1.77,
+            2.18
+          ]
+        },
+        "conservative_clahe1_nowb": {
+          "rgb_mean": [
+            193.08,
+            81.95,
+            60.87
+          ],
+          "rgb_std": [
+            8.05,
+            7.25,
+            6.97
+          ],
+          "lab_mean": [
+            125.3,
+            171.27,
+            162.31
+          ],
+          "lab_std": [
+            6.79,
+            1.4,
+            1.53
+          ]
+        },
+        "delta_lab_combined": [
+          10.5,
+          -15.04,
+          -13.57
+        ],
+        "delta_lab_conservative": [
+          7.08,
+          0.01,
+          -0.01
+        ]
+      },
+      "Yellow_Soil": {
+        "original": {
+          "rgb_mean": [
+            204.5,
+            169.47,
+            74.49
+          ],
+          "rgb_std": [
+            7.8,
+            7.73,
+            7.85
+          ],
+          "lab_mean": [
+            180.79,
+            130.14,
+            180.41
+          ],
+          "lab_std": [
+            7.03,
+            1.9,
+            1.47
+          ]
+        },
+        "gw_only": {
+          "rgb_mean": [
+            185.59,
+            162.84,
+            101.15
+          ],
+          "rgb_std": [
+            5.41,
+            5.53,
+            7.08
+          ],
+          "lab_mean": [
+            172.49,
+            127.88,
+            163.06
+          ],
+          "lab_std": [
+            5.07,
+            1.5,
+            1.97
+          ]
+        },
+        "clahe_2_0_only": {
+          "rgb_mean": [
+            218.54,
+            182.4,
+            86.93
+          ],
+          "rgb_std": [
+            10.24,
+            10.07,
+            9.33
+          ],
+          "lab_mean": [
+            192.89,
+            130.12,
+            180.42
+          ],
+          "lab_std": [
+            9.17,
+            1.61,
+            1.24
+          ]
+        },
+        "combined_wb35_clahe2": {
+          "rgb_mean": [
+            198.33,
+            174.94,
+            112.6
+          ],
+          "rgb_std": [
+            9.72,
+            9.85,
+            10.75
+          ],
+          "lab_mean": [
+            183.96,
+            127.89,
+            163.06
+          ],
+          "lab_std": [
+            9.1,
+            1.51,
+            1.97
+          ]
+        },
+        "conservative_clahe1_nowb": {
+          "rgb_mean": [
+            210.31,
+            174.85,
+            79.73
+          ],
+          "rgb_std": [
+            7.63,
+            7.51,
+            7.15
+          ],
+          "lab_mean": [
+            185.77,
+            130.13,
+            180.42
+          ],
+          "lab_std": [
+            6.83,
+            1.61,
+            1.24
+          ]
+        },
+        "delta_lab_combined": [
+          3.17,
+          -2.25,
+          -17.35
+        ],
+        "delta_lab_conservative": [
+          4.98,
+          -0.01,
+          0.01
+        ]
+      },
+      "Real_Laterite_Photo": {
+        "original": {
+          "rgb_mean": [
+            159.29,
+            86.3,
+            42.97
+          ],
+          "rgb_std": [
+            55.13,
+            47.01,
+            32.11
+          ],
+          "lab_mean": [
+            112.88,
+            154.49,
+            165.17
+          ],
+          "lab_std": [
+            48.42,
+            8.77,
+            11.0
+          ]
+        },
+        "gw_only": {
+          "rgb_mean": [
+            161.91,
+            112.04,
+            82.26
+          ],
+          "rgb_std": [
+            41.56,
+            41.18,
+            36.12
+          ],
+          "lab_mean": [
+            130.97,
+            144.48,
+            152.62
+          ],
+          "lab_std": [
+            40.62,
+            4.77,
+            4.86
+          ]
+        },
+        "clahe_2_0_only": {
+          "rgb_mean": [
+            182.69,
+            110.49,
+            65.82
+          ],
+          "rgb_std": [
+            59.58,
+            56.73,
+            44.47
+          ],
+          "lab_mean": [
+            135.58,
+            152.86,
+            164.61
+          ],
+          "lab_std": [
+            55.35,
+            7.47,
+            6.75
+          ]
+        },
+        "combined_wb35_clahe2": {
+          "rgb_mean": [
+            164.92,
+            115.87,
+            85.91
+          ],
+          "rgb_std": [
+            58.57,
+            58.25,
+            52.67
+          ],
+          "lab_mean": [
+            133.52,
+            144.22,
+            152.43
+          ],
+          "lab_std": [
+            57.42,
+            5.29,
+            5.05
+          ]
+        },
+        "conservative_clahe1_nowb": {
+          "rgb_mean": [
+            170.89,
+            96.5,
+            52.35
+          ],
+          "rgb_std": [
+            49.04,
+            41.91,
+            30.78
+          ],
+          "lab_mean": [
+            123.24,
+            154.49,
+            165.49
+          ],
+          "lab_std": [
+            42.88,
+            4.89,
+            6.57
+          ]
+        },
+        "delta_lab_combined": [
+          20.64,
+          -10.27,
+          -12.74
+        ],
+        "delta_lab_conservative": [
+          10.36,
+          0.0,
+          0.32
+        ]
+      }
+    },
+    "comparison_image": "/Users/rena/Desktop/INFOSYS STUFF/soil-health-dashboard/backend/investigation_outputs/color_correction_7classes.jpg"
+  },
+  "background_removal": {
+    "total_samples": 35,
+    "fallback_triggered_count": 35,
+    "per_split_fallback": {
+      "train": 21,
+      "val": 7,
+      "test": 7
+    },
+    "per_split_total": {
+      "train": 21,
+      "val": 7,
+      "test": 7
+    },
+    "representative_masks": {
+      "Alluvial_Soil": {
+        "raw_grabcut_fg_pct": 0.18,
+        "used_fallback": true,
+        "reason": "Foreground ratio 0.00 outside [0.15, 0.95]"
+      },
+      "Arid_Soil": {
+        "raw_grabcut_fg_pct": 0.05,
+        "used_fallback": true,
+        "reason": "Foreground ratio 0.00 outside [0.15, 0.95]"
+      },
+      "Black_Soil": {
+        "raw_grabcut_fg_pct": 0.0,
+        "used_fallback": true,
+        "reason": "Foreground ratio 0.00 outside [0.15, 0.95]"
+      },
+      "Laterite_Soil": {
+        "raw_grabcut_fg_pct": 0.0,
+        "used_fallback": true,
+        "reason": "Foreground ratio 0.00 outside [0.15, 0.95]"
+      },
+      "Mountain_Soil": {
+        "raw_grabcut_fg_pct": 0.27,
+        "used_fallback": true,
+        "reason": "Foreground ratio 0.00 outside [0.15, 0.95]"
+      },
+      "Red_Soil": {
+        "raw_grabcut_fg_pct": 0.48,
+        "used_fallback": true,
+        "reason": "Foreground ratio 0.00 outside [0.15, 0.95]"
+      },
+      "Yellow_Soil": {
+        "raw_grabcut_fg_pct": 0.11,
+        "used_fallback": true,
+        "reason": "Foreground ratio 0.00 outside [0.15, 0.95]"
+      },
+      "Real_Laterite_Photo": {
+        "raw_grabcut_fg_pct": 0.0,
+        "used_fallback": true,
+        "reason": "Foreground ratio 0.00 outside [0.15, 0.95]"
+      }
+    },
+    "masks_image": "/Users/rena/Desktop/INFOSYS STUFF/soil-health-dashboard/backend/investigation_outputs/grabcut_masks_7classes.jpg"
+  },
+  "augmentation": {
+    "augmentation_image": "/Users/rena/Desktop/INFOSYS STUFF/soil-health-dashboard/backend/investigation_outputs/augmentation_examples.jpg"
+  },
+  "dataset": {
+    "source_desc": "backend/test_dataset (3/1/1 per-class split)",
+    "provenance": "Programmatically synthesized soil patches in backend/test_dataset/ (created during earlier evaluation; not real field photographs).",
+    "total_images": 35,
+    "class_counts": {
+      "Alluvial_Soil": 5,
+      "Arid_Soil": 5,
+      "Black_Soil": 5,
+      "Laterite_Soil": 5,
+      "Mountain_Soil": 5,
+      "Red_Soil": 5,
+      "Yellow_Soil": 5
+    },
+    "split_sizes": {
+      "train": 21,
+      "validation": 7,
+      "test": 7
+    },
+    "train_test_overlap": 0,
+    "val_test_overlap": 0,
+    "train_val_overlap": 0
+  }
+}

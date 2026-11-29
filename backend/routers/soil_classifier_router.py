@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from database import get_db
 from models import User, SoilImage, Farm, SoilTest, SoilAnalysis
 from auth import decode_access_token
-from soil_classifier import classifier_service, SOIL_INFO, DISCLAIMER_TEXT
+from soil_classifier import classifier_service, SOIL_INFO, DISCLAIMER_TEXT, MODEL_NAME, MODEL_VERSION
 from config import SOIL_IMAGES_DIR
 
 logger = logging.getLogger(__name__)
@@ -66,6 +66,12 @@ def get_optional_user(
     status_code=status.HTTP_200_OK,
     summary="Classify soil photograph into 7 soil categories using trained MobileNetV3-Small",
 )
+@router.post(
+    "/classify-image/",
+    response_model=SoilClassificationResponse,
+    status_code=status.HTTP_200_OK,
+    include_in_schema=False,
+)
 async def classify_soil_image(
     file: Optional[UploadFile] = File(None),
     soil_image_id: Optional[int] = Form(None),
@@ -105,7 +111,7 @@ async def classify_soil_image(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Stored soil image not found or not owned by you.",
             )
-        if not os.path.exists(target_image.file_path):
+        if not target_image.file_path or not os.path.isfile(target_image.file_path):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Image file not found on disk.",
@@ -166,8 +172,8 @@ async def classify_soil_image(
             predicted_soil_type=result["predicted_soil"],
             confidence=result["confidence"],
             probabilities=result["probabilities"],
-            model_name="MobileNetV3-Small",
-            model_version="1.0.0",
+            model_name=MODEL_NAME,
+            model_version=MODEL_VERSION,
             analysis_status="completed",
         )
         db.add(analysis)
@@ -215,8 +221,8 @@ async def classify_soil_image(
             predicted_soil_type=result["predicted_soil"],
             confidence=result["confidence"],
             probabilities=result["probabilities"],
-            model_name="MobileNetV3-Small",
-            model_version="1.0.0",
+            model_name=MODEL_NAME,
+            model_version=MODEL_VERSION,
             analysis_status="completed",
         )
         db.add(analysis)
