@@ -4,10 +4,38 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from models import User, Farm, SoilTest, SoilImage
-from schemas import SoilTestCreate, SoilTestResponse, DashboardStats
+from schemas import (
+    SoilTestCreate,
+    SoilTestResponse,
+    DashboardStats,
+    NutrientDeficiencyPredictRequest,
+    NutrientDeficiencyPredictionResponse,
+)
 from dependencies import get_current_user
+from nutrient_classifier import nutrient_classifier_service
 
 router = APIRouter(prefix="/api/soil-tests", tags=["Soil Tests"])
+
+
+def build_soil_test_response(test: SoilTest) -> SoilTestResponse:
+    """Serialize SoilTest and attach Gradient Boosting nutrient deficiency prediction if loaded."""
+    resp = SoilTestResponse.model_validate(test)
+    if nutrient_classifier_service.is_loaded:
+        try:
+            pred = nutrient_classifier_service.predict_deficiency(
+                {
+                    "nitrogen": test.nitrogen,
+                    "phosphorus": test.phosphorus,
+                    "potassium": test.potassium,
+                    "ph": test.ph,
+                    "organic_matter": test.organic_matter,
+                    "moisture": test.moisture,
+                }
+            )
+            resp.nutrient_deficiency = NutrientDeficiencyPredictionResponse(**pred)
+        except Exception:
+            resp.nutrient_deficiency = None
+    return resp
 
 
 def compute_status(ph: float, nitrogen: float) -> str:
@@ -65,7 +93,7 @@ def create_soil_test(
     db.add(soil_test)
     db.commit()
     db.refresh(soil_test)
-    return SoilTestResponse.model_validate(soil_test)
+    return build_soil_test_response(soil_test)
 
 
 @router.get("", response_model=List[SoilTestResponse])
@@ -80,7 +108,7 @@ def list_soil_tests(
     if farm_id is not None:
         query = query.filter(SoilTest.farm_id == farm_id)
     tests = query.all()
-    return [SoilTestResponse.model_validate(t) for t in tests]
+    return [build_soil_test_response(t) for t in tests]
 
 
 @router.get("/stats", response_model=DashboardStats)
@@ -105,6 +133,75 @@ def get_stats(
     )
 
 
+@router.post("/predict-deficiency", response_model=NutrientDeficiencyPredictionResponse)
+@router.post("/predict-deficiency/", response_model=NutrientDeficiencyPredictionResponse, include_in_schema=False)
+def predict_nutrient_deficiency(
+    data: NutrientDeficiencyPredictRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Predict soil nutrient deficiency category from structured soil test readings
+    (or an existing owned soil_test_id) using the trained Gradient Boosting classifier.
+    """
+    if not nutrient_classifier_service.is_loaded:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Nutrient deficiency Gradient Boosting model is not loaded.",
+        )
+
+    if data.soil_test_id is not None:
+        test = db.query(SoilTest).filter(
+            SoilTest.id == data.soil_test_id, SoilTest.user_id == current_user.id
+        ).first()
+        if not test:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Soil test not found or not owned by you",
+            )
+        payload = {
+            "nitrogen": test.nitrogen,
+            "phosphorus": test.phosphorus,
+            "potassium": test.potassium,
+            "ph": test.ph,
+            "organic_matter": test.organic_matter,
+            "moisture": test.moisture,
+        }
+    else:
+        payload = {
+            "nitrogen": data.nitrogen,
+            "phosphorus": data.phosphorus,
+            "potassium": data.potassium,
+            "ph": data.ph,
+            "organic_matter": data.organic_matter,
+            "moisture": data.moisture,
+        }
+
+    try:
+        result = nutrient_classifier_service.predict_deficiency(payload)
+    except ValueError as val_err:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(val_err),
+        )
+    return NutrientDeficiencyPredictionResponse(**result)
+
+
+@router.get("/deficiency-model-info")
+@router.get("/deficiency-model-info/", include_in_schema=False)
+def get_deficiency_model_info(
+    current_user: User = Depends(get_current_user),
+):
+    """Return metadata, agronomic thresholds, evaluation metrics, and limitations for the GB model."""
+    meta = nutrient_classifier_service.get_model_metadata()
+    if not meta:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Nutrient deficiency model metadata not found.",
+        )
+    return meta
+
+
 @router.get("/{test_id}", response_model=SoilTestResponse)
 @router.get("/{test_id}/", response_model=SoilTestResponse, include_in_schema=False)
 def get_soil_test(
@@ -118,7 +215,7 @@ def get_soil_test(
     ).first()
     if not test:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Soil test not found")
-    return SoilTestResponse.model_validate(test)
+    return build_soil_test_response(test)
 
 
 @router.delete("/{test_id}", status_code=status.HTTP_200_OK)

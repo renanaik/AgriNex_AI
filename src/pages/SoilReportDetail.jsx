@@ -19,6 +19,9 @@ import {
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
+import NutrientDeficiencyCard from '../components/NutrientDeficiencyCard';
+import NutrientModelInfoPanel from '../components/NutrientModelInfoPanel';
+import AiModelInsights from '../components/AiModelInsights';
 
 // ── Benchmarks & assessment logic (reused from Reports page aggregate logic) ──
 
@@ -512,6 +515,40 @@ function SoilReportDetail() {
             </table>
           </div>
         </div>
+
+        {/* ═══ AI Nutrient Deficiency Prediction (Gradient Boosting) ═══ */}
+        {test.nutrient_deficiency && (
+          <>
+            <NutrientDeficiencyCard
+              prediction={test.nutrient_deficiency}
+              readings={{
+                nitrogen: test.nitrogen,
+                phosphorus: test.phosphorus,
+                potassium: test.potassium,
+                ph: test.ph,
+                organic_matter: test.organic_matter,
+                moisture: test.moisture,
+              }}
+              timestamp={test.tested_at}
+            />
+            <NutrientModelInfoPanel />
+          </>
+        )}
+
+        {/* ═══ AI Model Insights (Hybrid Fusion + Grad-CAM + SHAP) ═══ */}
+        <AiModelInsights
+          soilTestId={test.id}
+          soilImageId={test.soil_image_id || null}
+          farmId={test.farm_id || null}
+          readings={{
+            nitrogen: test.nitrogen,
+            phosphorus: test.phosphorus,
+            potassium: test.potassium,
+            ph: test.ph,
+            organic_matter: test.organic_matter,
+            moisture: test.moisture,
+          }}
+        />
 
         {/* ═══ Deficiencies & Key Findings ═══ */}
         {deficiencies.length > 0 && (

@@ -1,27 +1,32 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   Upload,
   Camera,
   Image as ImageIcon,
   Trash2,
   Cpu,
-  Maximize2,
   X,
   RefreshCw,
   Sparkles,
-  Brain,
   Info,
   AlertCircle,
-  Layers,
   MapPin,
   TestTube,
   Filter,
   ImageOff,
   Sprout,
   Eye,
-  ArrowRight,
   Calendar,
+  Download,
+  CheckCircle2,
+  FlipHorizontal2,
+  FlipVertical2,
+  RotateCw,
+  Sun,
+  Scissors,
+  RotateCcw,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useLanguage } from '../context/LanguageContext';
@@ -29,14 +34,34 @@ import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
 import CameraCapture from '../components/CameraCapture';
 import SoilImprovementSection from '../components/SoilImprovementSection';
+import AiModelInsights from '../components/AiModelInsights';
 
 const ALLOWED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB
 
+const DEFAULT_PREPROCESSING_OPS = {
+  color_correction: false,
+  background_removal: false,
+  flip_horizontal: false,
+  flip_vertical: false,
+  rotate_90_steps: 0,
+  brightness: 0,
+};
+
+function hasAnyOperationSelected(ops) {
+  return Boolean(
+    ops.color_correction ||
+      ops.background_removal ||
+      ops.flip_horizontal ||
+      ops.flip_vertical ||
+      ops.rotate_90_steps > 0 ||
+      ops.brightness !== 0
+  );
+}
+
 function SoilImageUpload() {
   const { t, language } = useLanguage();
   const { token } = useAuth();
-  const navigate = useNavigate();
   const fileInputRef = useRef(null);
 
   const [uploadMode, setUploadMode] = useState('file'); // 'file' | 'camera'
@@ -44,23 +69,38 @@ function SoilImageUpload() {
   const [selectedFarmId, setSelectedFarmId] = useState('');
   const [availableSoilTests, setAvailableSoilTests] = useState([]);
   const [selectedSoilTestId, setSelectedSoilTestId] = useState('');
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [previewUrl, setPreviewUrl] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
+
+  // Explicit Side-by-Side Workspace State
+  const [originalImage, setOriginalImage] = useState(null);
+  const [processedImage, setProcessedImage] = useState(null);
+  const [selectedPreprocessingOperations, setSelectedPreprocessingOperations] = useState({
+    ...DEFAULT_PREPROCESSING_OPS,
+  });
+  const [processingStatus, setProcessingStatus] = useState({ state: 'idle', message: '' });
+  const [activePreview, setActivePreview] = useState('processed'); // 'processed' | 'original'
+
   const [uploading, setUploading] = useState(false);
-  const [processingId, setProcessingId] = useState(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [downloadingProcessed, setDownloadingProcessed] = useState(false);
+
   const [images, setImages] = useState([]);
   const [loadingImages, setLoadingImages] = useState(true);
   const [viewingImage, setViewingImage] = useState(null);
   const [galleryFilterFarm, setGalleryFilterFarm] = useState('');
   const [brokenImages, setBrokenImages] = useState({});
+  const [galleryClassifyingId, setGalleryClassifyingId] = useState(null);
+  const [galleryProcessingId, setGalleryProcessingId] = useState(null);
 
-  // Tabbed Result States
-  const [activeResultTab, setActiveResultTab] = useState('overview'); // 'overview' | 'visual' | 'improvement' | 'crops'
-  const [modalTab, setModalTab] = useState('overview');
   const [classificationResult, setClassificationResult] = useState(null);
   const [classificationError, setClassificationError] = useState(null);
-  const [galleryClassifyingId, setGalleryClassifyingId] = useState(null);
+  const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
+
+  // Derived version to send to the classifier: 'processed' when preprocessing is applied & active, else 'original'
+  const analysisImage =
+    processedImage && hasAnyOperationSelected(selectedPreprocessingOperations)
+      ? 'processed'
+      : 'original';
 
   // Load farms & initial user images
   useEffect(() => {
@@ -107,17 +147,10 @@ function SoilImageUpload() {
           setAvailableSoilTests(res.data);
         }
       })
-      .catch((err) => {
-        console.error('Error fetching farm soil tests', err);
+      .catch(() => {
         setAvailableSoilTests([]);
       });
   }, [selectedFarmId]);
-
-  useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-    };
-  }, [previewUrl]);
 
   const validateFile = (file) => {
     if (!file) return false;
@@ -133,45 +166,17 @@ function SoilImageUpload() {
     return true;
   };
 
-  const handleFileSelection = (file) => {
-    if (validateFile(file)) {
-      setSelectedFile(file);
-      setClassificationResult(null);
-      setClassificationError(null);
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(URL.createObjectURL(file));
-    }
-  };
-
-  const handleDrop = (e) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      handleFileSelection(e.dataTransfer.files[0]);
-    }
-  };
-
-  const handleDragOver = (e) => {
-    e.preventDefault();
-    setIsDragging(true);
-  };
-
-  const handleDragLeave = () => setIsDragging(false);
-
-  const handleUploadAndAnalyze = async (e) => {
-    if (e) e.preventDefault();
+  const uploadSoilFile = async (file) => {
     if (!selectedFarmId) {
       toast.error(t('select_farm_required'));
       return;
     }
-    if (!selectedFile) {
-      toast.error(t('select_image'));
-      return;
-    }
+    if (!validateFile(file)) return;
 
     const formData = new FormData();
-    formData.append('file', selectedFile);
+    formData.append('file', file);
     formData.append('farm_id', selectedFarmId);
+    formData.append('auto_analyze', 'false');
     if (selectedSoilTestId) {
       formData.append('soil_test_id', selectedSoilTestId);
     }
@@ -179,39 +184,129 @@ function SoilImageUpload() {
     try {
       setUploading(true);
       setClassificationError(null);
+      setClassificationResult(null);
+      setProcessingStatus({ state: 'idle', message: '' });
+
       const res = await api.post('/api/images/upload', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
-      const uploadedImage = res.data;
+      const uploaded = { ...res.data, _timestamp: Date.now() };
+      setOriginalImage(uploaded);
+      setProcessedImage(null);
+      setSelectedPreprocessingOperations({ ...DEFAULT_PREPROCESSING_OPS });
+      setActivePreview('processed');
+      setImages((prev) => [uploaded, ...prev]);
       toast.success(t('upload_success'));
-
-      if (uploadedImage.latest_analysis) {
-        setClassificationResult(uploadedImage.latest_analysis);
-        setActiveResultTab('overview');
-        toast.success(
-          `${t('predicted_soil')}: ${uploadedImage.latest_analysis.predicted_soil_name} (${uploadedImage.latest_analysis.confidence}%)`
-        );
-      }
-
-      setImages((prev) => [uploadedImage, ...prev]);
-      setSelectedFile(null);
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(null);
-      if (fileInputRef.current) fileInputRef.current.value = '';
     } catch (err) {
       const msg = err.response?.data?.detail || t('upload_error');
       setClassificationError(msg);
       toast.error(msg);
     } finally {
       setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleReplaceImage = () => {
+    setOriginalImage(null);
+    setProcessedImage(null);
+    setSelectedPreprocessingOperations({ ...DEFAULT_PREPROCESSING_OPS });
+    setProcessingStatus({ state: 'idle', message: '' });
+    setClassificationResult(null);
+    setClassificationError(null);
+    setActivePreview('processed');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setIsDragging(false);
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      uploadSoilFile(e.dataTransfer.files[0]);
+    }
+  };
+
+  const applyPreprocessingOps = async (nextOps) => {
+    if (!originalImage) return;
+    setSelectedPreprocessingOperations(nextOps);
+
+    if (!hasAnyOperationSelected(nextOps)) {
+      try {
+        setProcessingStatus({ state: 'loading', message: t('preprocessing_loading') });
+        const res = await api.post(`/api/images/${originalImage.id}/process`, { reset: true });
+        const updated = { ...res.data, _timestamp: Date.now() };
+        setProcessedImage(null);
+        setProcessingStatus({ state: 'idle', message: '' });
+        setImages((prev) => prev.map((img) => (img.id === originalImage.id ? updated : img)));
+      } catch (err) {
+        const msg = err.response?.data?.detail || t('opencv_preprocessing_error');
+        setProcessingStatus({ state: 'error', message: msg });
+        toast.error(msg);
+      }
+      return;
+    }
+
+    try {
+      setProcessingStatus({ state: 'loading', message: t('preprocessing_loading') });
+      const res = await api.post(`/api/images/${originalImage.id}/process`, {
+        flip_horizontal: nextOps.flip_horizontal,
+        flip_vertical: nextOps.flip_vertical,
+        rotate_90_steps: nextOps.rotate_90_steps,
+        brightness: nextOps.brightness,
+        background_removal: nextOps.background_removal,
+        apply_clahe: nextOps.color_correction,
+        reset: false,
+      });
+      const updated = { ...res.data, _timestamp: Date.now() };
+      setProcessedImage(updated);
+      setActivePreview('processed');
+      setProcessingStatus({ state: 'success', message: t('opencv_preprocessing_success') });
+      setImages((prev) => prev.map((img) => (img.id === originalImage.id ? updated : img)));
+    } catch (err) {
+      const msg = err.response?.data?.detail || t('opencv_preprocessing_error');
+      setProcessingStatus({ state: 'error', message: msg });
+      toast.error(msg);
+    }
+  };
+
+  const handleResetPreprocessing = () => {
+    applyPreprocessingOps({ ...DEFAULT_PREPROCESSING_OPS });
+  };
+
+  const handleAnalyzeSoil = async () => {
+    if (!originalImage) {
+      toast.error(t('select_image'));
+      return;
+    }
+    const useProcessedVersion = analysisImage === 'processed';
+    try {
+      setAnalyzing(true);
+      setClassificationError(null);
+      const res = await api.post(`/api/images/${originalImage.id}/classify`, {
+        use_processed: useProcessedVersion,
+      });
+      setClassificationResult(res.data);
+      setShowTechnicalDetails(false);
+      setImages((prev) =>
+        prev.map((item) =>
+          item.id === originalImage.id ? { ...item, latest_analysis: res.data } : item
+        )
+      );
+      toast.success(`${t('predicted_soil')}: ${res.data.predicted_soil_name}`);
+    } catch (err) {
+      const msg = err.response?.data?.detail || t('error_occurred');
+      setClassificationError(msg);
+      toast.error(msg);
+    } finally {
+      setAnalyzing(false);
     }
   };
 
   const handleClassifyStoredImage = async (img) => {
     try {
       setGalleryClassifyingId(img.id);
-      const res = await api.post(`/api/images/${img.id}/classify`);
-      toast.success(`${img.original_filename}: ${res.data.predicted_soil_name} (${res.data.confidence}%)`);
+      const res = await api.post(`/api/images/${img.id}/classify`, { use_processed: false });
+      toast.success(`${img.original_filename}: ${res.data.predicted_soil_name}`);
       setImages((prev) =>
         prev.map((item) => (item.id === img.id ? { ...item, latest_analysis: res.data } : item))
       );
@@ -225,20 +320,40 @@ function SoilImageUpload() {
     }
   };
 
-  const handleProcessImage = async (id) => {
+  const handleGalleryProcessImage = async (id) => {
     try {
-      setProcessingId(id);
+      setGalleryProcessingId(id);
       const res = await api.post(`/api/images/${id}/process`);
-      toast.success('OpenCV CLAHE image preprocessing completed!');
       const updated = { ...res.data, _timestamp: Date.now() };
       setImages((prev) => prev.map((img) => (img.id === id ? updated : img)));
       if (viewingImage && viewingImage.id === id) {
         setViewingImage(updated);
       }
+      toast.success(t('opencv_preprocessing_success'));
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Image preprocessing failed');
+      toast.error(err.response?.data?.detail || t('opencv_preprocessing_error'));
     } finally {
-      setProcessingId(null);
+      setGalleryProcessingId(null);
+    }
+  };
+
+  const handleDownloadProcessedImage = async (img) => {
+    if (!img) return;
+    try {
+      setDownloadingProcessed(true);
+      const res = await api.get(`/api/images/${img.id}/processed`, { responseType: 'blob' });
+      const blobUrl = URL.createObjectURL(res.data);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = `processed_${img.original_filename || `soil_${img.id}.jpg`}`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(blobUrl);
+    } catch (err) {
+      toast.error(err.response?.data?.detail || t('opencv_preprocessing_error'));
+    } finally {
+      setDownloadingProcessed(false);
     }
   };
 
@@ -249,6 +364,7 @@ function SoilImageUpload() {
       toast.success(t('image_deleted'));
       setImages((prev) => prev.filter((img) => img.id !== id));
       if (viewingImage && viewingImage.id === id) setViewingImage(null);
+      if (originalImage && originalImage.id === id) handleReplaceImage();
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Failed to delete image');
     }
@@ -257,9 +373,9 @@ function SoilImageUpload() {
   const getImageUrl = (imgId, isProcessed = false, ts) => {
     const endpoint = isProcessed ? 'processed' : 'file';
     const currentToken = token || localStorage.getItem('token');
-    return `http://localhost:8000/api/images/${imgId}/${endpoint}?token=${encodeURIComponent(currentToken || '')}${
-      ts ? `&ts=${ts}` : ''
-    }`;
+    return `http://localhost:8000/api/images/${imgId}/${endpoint}?token=${encodeURIComponent(
+      currentToken || ''
+    )}${ts ? `&ts=${ts}` : ''}`;
   };
 
   const getFarmDisplayName = (farmId) => {
@@ -279,9 +395,19 @@ function SoilImageUpload() {
     ? images.filter((img) => String(img.farm_id) === String(galleryFilterFarm))
     : images;
 
-  const renderTabbedAnalysis = (analysis, currentTab, setCurrentTab, matchedSoilTest) => {
+  const renderFarmerAnalysis = (analysis, matchedSoilTest, imageMeta = null) => {
     if (!analysis) return null;
-    const confidenceTier = analysis.confidence >= 70 ? 'high' : analysis.confidence >= 50 ? 'medium' : 'low';
+
+    const resolvedImageId = imageMeta?.id || analysis.soil_image_id || originalImage?.id || null;
+    const resolvedFarmId =
+      imageMeta?.farm_id ||
+      originalImage?.farm_id ||
+      (selectedFarmId ? Number(selectedFarmId) : null);
+    const resolvedUseProcessed = imageMeta
+      ? analysis.image_version_used === 'processed'
+      : analysis.image_version_used
+      ? analysis.image_version_used === 'processed'
+      : analysisImage === 'processed';
 
     return (
       <div className="agrinex-result-panel">
@@ -290,92 +416,103 @@ function SoilImageUpload() {
             <span className="agrinex-soil-eyebrow">{t('predicted_soil')}</span>
             <h3 className="agrinex-soil-heading">{getSoilDisplayName(analysis)}</h3>
           </div>
-          <div className="agrinex-result-badges">
-            <span className={`ai-confidence-pill ${confidenceTier}`}>
-              <Brain size={15} /> {analysis.confidence}% {t('confidence')}
+          {analysis.image_version_used && (
+            <span className="agrinex-version-pill">
+              {analysis.image_version_used === 'processed'
+                ? t('analyzing_version_processed')
+                : t('analyzing_version_original')}
             </span>
-            <span className="ai-model-tag">{analysis.model_name || t('ai_model_name')}</span>
-          </div>
-        </div>
-
-        {/* Clean 4-Tab Navigation */}
-        <div className="agrinex-tabs-bar" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={currentTab === 'overview'}
-            className={`agrinex-tab-btn ${currentTab === 'overview' ? 'active' : ''}`}
-            onClick={() => setCurrentTab('overview')}
-          >
-            <Info size={14} /> {t('tab_overview')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={currentTab === 'visual'}
-            className={`agrinex-tab-btn ${currentTab === 'visual' ? 'active' : ''}`}
-            onClick={() => setCurrentTab('visual')}
-          >
-            <Layers size={14} /> {t('tab_visual')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={currentTab === 'improvement'}
-            className={`agrinex-tab-btn ${currentTab === 'improvement' ? 'active' : ''}`}
-            onClick={() => setCurrentTab('improvement')}
-          >
-            <Sprout size={14} /> {t('tab_improvement')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={currentTab === 'crops'}
-            className={`agrinex-tab-btn ${currentTab === 'crops' ? 'active' : ''}`}
-            onClick={() => setCurrentTab('crops')}
-          >
-            <Sparkles size={14} /> {t('tab_crops')}
-          </button>
-        </div>
-
-        <div className="agrinex-tab-body">
-          {currentTab === 'overview' && (
-            <div className="agrinex-tab-pane">
-              {analysis.soil_info && (
-                <div className="agrinex-info-box">
-                  <strong>{t('characteristics')}</strong>
-                  <p>{analysis.soil_info.characteristics}</p>
-                </div>
-              )}
-
-              {(analysis.confidence_warning || analysis.quality_warning) && (
-                <div className="agrinex-notice warning">
-                  <AlertCircle size={17} />
-                  <div>
-                    <strong>{t('quality_reliability_notice') || 'Quality / Reliability Notice'}: </strong>
-                    <span>{analysis.confidence_warning || analysis.quality_warning}</span>
-                  </div>
-                </div>
-              )}
-
-              <div className="agrinex-notice info">
-                <Info size={16} />
-                <div>
-                  <strong>{t('ml_disclaimer_title')}: </strong>
-                  <span>{analysis.disclaimer}</span>
-                </div>
-              </div>
-            </div>
           )}
+        </div>
 
-          {currentTab === 'visual' && (
-            <div className="agrinex-tab-pane">
+        {analysis.soil_info && (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+              gap: 12,
+              marginTop: 12,
+            }}
+          >
+            <div className="agrinex-info-box" style={{ margin: 0 }}>
+              <strong>{t('characteristics')}</strong>
+              <p>{analysis.soil_info.characteristics}</p>
+            </div>
+            <div className="agrinex-info-box" style={{ margin: 0 }}>
+              <strong>{t('suitable_crops')}</strong>
+              <p>{analysis.soil_info.typical_crops}</p>
+            </div>
+          </div>
+        )}
+
+        <div style={{ marginTop: 14 }}>
+          <SoilImprovementSection
+            soilType={analysis.predicted_soil_type || analysis.predicted_soil}
+            soilTest={matchedSoilTest}
+          />
+        </div>
+
+        {(analysis.confidence_warning || analysis.quality_warning) && (
+          <div className="agrinex-notice warning">
+            <AlertCircle size={17} />
+            <div>
+              <strong>{t('quality_reliability_notice') || 'Quality Notice'}: </strong>
+              <span>{analysis.confidence_warning || analysis.quality_warning}</span>
+            </div>
+          </div>
+        )}
+
+        <AiModelInsights
+          soilImageId={resolvedImageId}
+          useProcessed={resolvedUseProcessed}
+          soilTestId={matchedSoilTest?.id || null}
+          farmId={resolvedFarmId}
+        />
+
+        <div style={{ marginTop: 14 }}>
+          <button
+            type="button"
+            className="agrinex-collapsible-toggle"
+            onClick={() => setShowTechnicalDetails((prev) => !prev)}
+            aria-expanded={showTechnicalDetails}
+          >
+            <span>
+              {showTechnicalDetails ? t('hide_technical_details') : t('view_technical_details')}
+            </span>
+            {showTechnicalDetails ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          </button>
+
+          {showTechnicalDetails && (
+            <div
+              style={{
+                marginTop: 10,
+                padding: 14,
+                borderRadius: 10,
+                border: '1px solid var(--border-color)',
+                background: '#ffffff',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  marginBottom: 10,
+                }}
+              >
+                <span className="ai-model-tag">{analysis.model_name || t('ai_model_name')}</span>
+                <span className="ai-confidence-pill high">
+                  {analysis.confidence}% {t('confidence')}
+                </span>
+              </div>
               {analysis.probabilities && (
                 <div className="ai-probabilities-list">
-                  <div className="agrinex-sublabel">{t('probability_breakdown')} (7 Classes)</div>
+                  <div className="agrinex-sublabel">{t('probability_breakdown')}</div>
                   {Object.entries(analysis.probabilities).map(([clsName, probVal]) => {
                     const isWinner =
-                      clsName === analysis.predicted_soil_type || clsName === analysis.predicted_soil;
+                      clsName === analysis.predicted_soil_type ||
+                      clsName === analysis.predicted_soil;
                     return (
                       <div key={clsName} className="prob-row">
                         <span className={`prob-label ${isWinner ? 'highlight' : ''}`}>
@@ -387,40 +524,20 @@ function SoilImageUpload() {
                             style={{ width: `${Math.min(100, Math.max(0, probVal))}%` }}
                           />
                         </div>
-                        <span className={`prob-value ${isWinner ? 'highlight' : ''}`}>{probVal}%</span>
+                        <span className={`prob-value ${isWinner ? 'highlight' : ''}`}>
+                          {probVal}%
+                        </span>
                       </div>
                     );
                   })}
                 </div>
               )}
-            </div>
-          )}
-
-          {currentTab === 'improvement' && (
-            <div className="agrinex-tab-pane">
-              <SoilImprovementSection
-                soilType={analysis.predicted_soil_type || analysis.predicted_soil}
-                soilTest={matchedSoilTest}
-              />
-            </div>
-          )}
-
-          {currentTab === 'crops' && (
-            <div className="agrinex-tab-pane">
-              {analysis.soil_info && (
-                <div className="agrinex-info-box">
-                  <strong>{t('suitable_crops')}</strong>
-                  <p>{analysis.soil_info.typical_crops}</p>
+              <div className="agrinex-notice info" style={{ marginTop: 10 }}>
+                <Info size={16} />
+                <div>
+                  <strong>{t('ml_disclaimer_title')}: </strong>
+                  <span>{analysis.disclaimer}</span>
                 </div>
-              )}
-              <div style={{ marginTop: 12 }}>
-                <button
-                  type="button"
-                  className="secondary-btn inline-btn"
-                  onClick={() => navigate('/crop-advisory')}
-                >
-                  <Sprout size={15} /> {t('ai_advisory_title')} <ArrowRight size={14} />
-                </button>
               </div>
             </div>
           )}
@@ -436,15 +553,15 @@ function SoilImageUpload() {
 
   return (
     <div className="page-container agrinex-upload-page">
-      {/* 1. Friendly Farmer-First Page Heading */}
+      {/* 1. Simple Farmer-First Page Heading */}
       <div className="agrinex-hero-header">
         <div>
-          <h1 className="agrinex-hero-title">{t('upload_hero_title')}</h1>
-          <p className="agrinex-hero-subtitle">{t('upload_hero_subtitle')}</p>
+          <h1 className="agrinex-hero-title">{t('analyze_your_soil')}</h1>
+          <p className="agrinex-hero-subtitle">{t('analyze_soil_short_desc')}</p>
         </div>
       </div>
 
-      {/* 2. Compact Upload Workspace */}
+      {/* 2. Farm & Soil Test Selection + Side-by-Side Upload & Preprocessing Workspace */}
       <section className="agrinex-workspace-card">
         <div className="agrinex-selectors-row">
           <div className="form-group">
@@ -461,15 +578,12 @@ function SoilImageUpload() {
               <option value="">-- {t('select_farm')} --</option>
               {farms.map((farm) => (
                 <option key={farm.id} value={farm.id}>
-                  {farm.farm_name} {farm.field_name ? `(${farm.field_name})` : ''} — {farm.location || 'Field'}
+                  {farm.farm_name} {farm.field_name ? `(${farm.field_name})` : ''} —{' '}
+                  {farm.location || 'Field'}
                 </option>
               ))}
             </select>
-            {farms.length === 0 && (
-              <small className="agrinex-hint-warn">
-                {t('no_farms')}
-              </small>
-            )}
+            {farms.length === 0 && <small className="agrinex-hint-warn">{t('no_farms')}</small>}
           </div>
 
           <div className="form-group">
@@ -486,125 +600,372 @@ function SoilImageUpload() {
               <option value="">-- {t('optional')} --</option>
               {availableSoilTests.map((st) => (
                 <option key={st.id} value={st.id}>
-                  Test #{st.id} ({new Date(st.tested_at).toLocaleDateString()}) • pH {st.ph} • {st.status}
+                  Test #{st.id} ({new Date(st.tested_at).toLocaleDateString()}) • pH {st.ph}
                 </option>
               ))}
             </select>
           </div>
         </div>
 
-        {/* Segmented Mode Switcher */}
-        <div className="agrinex-mode-pills">
-          <button
-            type="button"
-            className={`agrinex-pill-btn ${uploadMode === 'file' ? 'active' : ''}`}
-            onClick={() => setUploadMode('file')}
-          >
-            <Upload size={16} /> {t('file_upload')}
-          </button>
-          <button
-            type="button"
-            className={`agrinex-pill-btn ${uploadMode === 'camera' ? 'active' : ''}`}
-            onClick={() => setUploadMode('camera')}
-          >
-            <Camera size={16} /> {t('live_camera')}
-          </button>
-        </div>
-
-        {uploadMode === 'camera' ? (
-          <CameraCapture
-            onPhotoSelected={(capturedFile) => {
-              handleFileSelection(capturedFile);
-              setUploadMode('file');
-              toast.success(t('captured_preview'));
-            }}
-            onClose={() => setUploadMode('file')}
-          />
-        ) : (
-          <form onSubmit={handleUploadAndAnalyze}>
-            <div
-              className={`agrinex-dropzone ${isDragging ? 'dragging' : ''} ${selectedFile ? 'has-file' : ''}`}
-              onDrop={handleDrop}
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                onChange={(e) => {
-                  if (e.target.files && e.target.files[0]) {
-                    handleFileSelection(e.target.files[0]);
-                  }
-                }}
-                style={{ display: 'none' }}
-              />
-
-              {previewUrl ? (
-                <div className="agrinex-preview-box">
-                  <img src={previewUrl} alt={t('image_preview')} className="agrinex-preview-img" />
-                  <div className="agrinex-preview-meta">
-                    <strong>{selectedFile?.name}</strong>
-                    <span>{(selectedFile?.size / (1024 * 1024)).toFixed(2)} MB</span>
-                  </div>
-                </div>
-              ) : (
-                <div className="agrinex-drop-prompt">
-                  <div className="agrinex-drop-icon-circle">
-                    <Upload size={26} />
-                  </div>
-                  <h4>{t('drag_drop')}</h4>
-                  <p>{t('supported_formats')}</p>
-                  <button
-                    type="button"
-                    className="agrinex-camera-shortcut"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setUploadMode('camera');
-                    }}
-                  >
-                    <Camera size={16} /> {t('open_camera')}
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="agrinex-upload-actions">
-              {selectedFile && (
+        {/* Side-by-Side 2-Column Workspace */}
+        <div className="agrinex-workspace-split">
+          {/* LEFT COLUMN — Upload Soil Image */}
+          <div className="agrinex-split-col">
+            <div className="agrinex-split-col-head">
+              <h2>
+                <Upload size={18} /> {t('upload_soil_image_col')}
+              </h2>
+              {originalImage && (
                 <button
                   type="button"
-                  className="secondary-btn agrinex-touch-btn"
-                  onClick={() => {
-                    setSelectedFile(null);
-                    setClassificationResult(null);
-                    setClassificationError(null);
-                    if (previewUrl) URL.revokeObjectURL(previewUrl);
-                    setPreviewUrl(null);
-                    if (fileInputRef.current) fileInputRef.current.value = '';
-                  }}
-                  disabled={uploading}
+                  className="secondary-btn inline-btn"
+                  onClick={handleReplaceImage}
+                  disabled={uploading || analyzing}
                 >
-                  {t('cancel')}
+                  <RefreshCw size={13} /> {t('replace_image')}
                 </button>
               )}
-              <button
-                type="submit"
-                className="primary-btn agrinex-primary-cta"
-                disabled={!selectedFile || !selectedFarmId || uploading}
-              >
-                {uploading ? (
-                  <>
-                    <span className="btn-spinner"></span> {t('analyzing_soil')}
-                  </>
-                ) : (
-                  <>
-                    <Sparkles size={17} /> {t('analyze_my_soil')}
-                  </>
-                )}
-              </button>
             </div>
-          </form>
+
+            {!originalImage ? (
+              <>
+                <div className="agrinex-mode-pills">
+                  <button
+                    type="button"
+                    className={`agrinex-pill-btn ${uploadMode === 'file' ? 'active' : ''}`}
+                    onClick={() => setUploadMode('file')}
+                  >
+                    <Upload size={15} /> {t('file_upload')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`agrinex-pill-btn ${uploadMode === 'camera' ? 'active' : ''}`}
+                    onClick={() => setUploadMode('camera')}
+                  >
+                    <Camera size={15} /> {t('live_camera')}
+                  </button>
+                </div>
+
+                {uploadMode === 'camera' ? (
+                  <CameraCapture
+                    onPhotoSelected={(capturedFile) => {
+                      setUploadMode('file');
+                      uploadSoilFile(capturedFile);
+                    }}
+                    onClose={() => setUploadMode('file')}
+                  />
+                ) : (
+                  <div
+                    className={`agrinex-dropzone ${isDragging ? 'dragging' : ''}`}
+                    onDrop={handleDrop}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragging(true);
+                    }}
+                    onDragLeave={() => setIsDragging(false)}
+                    onClick={() => !uploading && fileInputRef.current?.click()}
+                  >
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                      onChange={(e) => {
+                        if (e.target.files && e.target.files[0]) {
+                          uploadSoilFile(e.target.files[0]);
+                        }
+                      }}
+                      style={{ display: 'none' }}
+                    />
+                    {uploading ? (
+                      <div className="agrinex-drop-prompt">
+                        <div className="spinner"></div>
+                        <p>{t('loading')}</p>
+                      </div>
+                    ) : (
+                      <div className="agrinex-drop-prompt">
+                        <div className="agrinex-drop-icon-circle">
+                          <Upload size={24} />
+                        </div>
+                        <h4>{t('drag_drop')}</h4>
+                        <p>{t('supported_formats')}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="agrinex-split-img-box">
+                  <img
+                    src={getImageUrl(originalImage.id, false, originalImage._timestamp)}
+                    alt={originalImage.original_filename}
+                  />
+                </div>
+                <div className="agrinex-split-meta-bar">
+                  <strong>{originalImage.original_filename}</strong>
+                  <span>{(originalImage.file_size / 1024).toFixed(1)} KB</span>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* RIGHT COLUMN — Enhance Your Image */}
+          <div className="agrinex-split-col">
+            <div className="agrinex-split-col-head">
+              <h2>
+                <Sparkles size={18} /> {t('enhance_your_image_col')}
+              </h2>
+              {processedImage && (
+                <button
+                  type="button"
+                  className="secondary-btn inline-btn"
+                  onClick={() =>
+                    setActivePreview((prev) => (prev === 'processed' ? 'original' : 'processed'))
+                  }
+                >
+                  <Eye size={13} />{' '}
+                  {activePreview === 'processed' ? t('view_original') : t('return_to_enhanced')}
+                </button>
+              )}
+            </div>
+
+            {!originalImage ? (
+              <div className="agrinex-split-img-box" style={{ color: '#64748b', textAlign: 'center' }}>
+                <ImageIcon size={32} />
+                <p style={{ margin: 0, fontSize: '0.88rem', maxWidth: 300 }}>
+                  {t('upload_first_hint')}
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* Simple Preprocessing Controls */}
+                <div className="agrinex-opencv-actions">
+                  <button
+                    type="button"
+                    className={`agrinex-opencv-ctrl-btn ${
+                      selectedPreprocessingOperations.color_correction ? 'active' : ''
+                    }`}
+                    onClick={() =>
+                      applyPreprocessingOps({
+                        ...selectedPreprocessingOperations,
+                        color_correction: !selectedPreprocessingOperations.color_correction,
+                      })
+                    }
+                    disabled={processingStatus.state === 'loading'}
+                  >
+                    <Sparkles size={14} /> {t('color_correction_label')}
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`agrinex-opencv-ctrl-btn ${
+                      selectedPreprocessingOperations.background_removal ? 'active' : ''
+                    }`}
+                    onClick={() =>
+                      applyPreprocessingOps({
+                        ...selectedPreprocessingOperations,
+                        background_removal: !selectedPreprocessingOperations.background_removal,
+                      })
+                    }
+                    disabled={processingStatus.state === 'loading'}
+                  >
+                    <Scissors size={14} /> {t('background_removal')}
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`agrinex-opencv-ctrl-btn ${
+                      selectedPreprocessingOperations.flip_horizontal ? 'active' : ''
+                    }`}
+                    onClick={() =>
+                      applyPreprocessingOps({
+                        ...selectedPreprocessingOperations,
+                        flip_horizontal: !selectedPreprocessingOperations.flip_horizontal,
+                      })
+                    }
+                    disabled={processingStatus.state === 'loading'}
+                  >
+                    <FlipHorizontal2 size={14} /> {t('flip_horizontal')}
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`agrinex-opencv-ctrl-btn ${
+                      selectedPreprocessingOperations.flip_vertical ? 'active' : ''
+                    }`}
+                    onClick={() =>
+                      applyPreprocessingOps({
+                        ...selectedPreprocessingOperations,
+                        flip_vertical: !selectedPreprocessingOperations.flip_vertical,
+                      })
+                    }
+                    disabled={processingStatus.state === 'loading'}
+                  >
+                    <FlipVertical2 size={14} /> {t('flip_vertical')}
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`agrinex-opencv-ctrl-btn ${
+                      selectedPreprocessingOperations.rotate_90_steps > 0 ? 'active' : ''
+                    }`}
+                    onClick={() =>
+                      applyPreprocessingOps({
+                        ...selectedPreprocessingOperations,
+                        rotate_90_steps:
+                          (selectedPreprocessingOperations.rotate_90_steps + 1) % 4,
+                      })
+                    }
+                    disabled={processingStatus.state === 'loading'}
+                  >
+                    <RotateCw size={14} /> {t('rotate_90')}
+                    {selectedPreprocessingOperations.rotate_90_steps > 0
+                      ? ` (${selectedPreprocessingOperations.rotate_90_steps * 90}°)`
+                      : ''}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="agrinex-opencv-ctrl-btn"
+                    onClick={handleResetPreprocessing}
+                    disabled={
+                      processingStatus.state === 'loading' ||
+                      !hasAnyOperationSelected(selectedPreprocessingOperations)
+                    }
+                  >
+                    <RotateCcw size={14} /> {t('reset_preprocessing')}
+                  </button>
+                </div>
+
+                {/* Compact Brightness Slider */}
+                <div className="agrinex-opencv-slider-row">
+                  <Sun size={15} />
+                  <label htmlFor="opencv_brightness_slider">{t('brightness')}</label>
+                  <input
+                    id="opencv_brightness_slider"
+                    type="range"
+                    min="-80"
+                    max="80"
+                    step="5"
+                    value={selectedPreprocessingOperations.brightness}
+                    onChange={(e) =>
+                      setSelectedPreprocessingOperations((prev) => ({
+                        ...prev,
+                        brightness: Number(e.target.value),
+                      }))
+                    }
+                    onMouseUp={(e) =>
+                      applyPreprocessingOps({
+                        ...selectedPreprocessingOperations,
+                        brightness: Number(e.target.value),
+                      })
+                    }
+                    onTouchEnd={(e) =>
+                      applyPreprocessingOps({
+                        ...selectedPreprocessingOperations,
+                        brightness: Number(e.target.value),
+                      })
+                    }
+                    disabled={processingStatus.state === 'loading'}
+                  />
+                  <span>
+                    {selectedPreprocessingOperations.brightness > 0
+                      ? `+${selectedPreprocessingOperations.brightness}`
+                      : selectedPreprocessingOperations.brightness}
+                  </span>
+                </div>
+
+                {/* Preview Box: Empty State / Loading / Processed or View Original */}
+                <div className="agrinex-split-img-box">
+                  {processingStatus.state === 'loading' ? (
+                    <div style={{ textAlign: 'center', color: '#475569' }}>
+                      <div className="spinner" style={{ margin: '0 auto 8px' }}></div>
+                      <p style={{ margin: 0, fontSize: '0.88rem' }}>{processingStatus.message}</p>
+                    </div>
+                  ) : processedImage ? (
+                    <img
+                      src={getImageUrl(
+                        processedImage.id,
+                        activePreview === 'processed',
+                        processedImage._timestamp
+                      )}
+                      alt={
+                        activePreview === 'processed'
+                          ? t('processed_image_output')
+                          : t('original_uploaded_image')
+                      }
+                    />
+                  ) : (
+                    <div style={{ textAlign: 'center', color: '#64748b', maxWidth: 300 }}>
+                      <Sparkles size={26} style={{ marginBottom: 8, color: 'var(--primary)' }} />
+                      <p style={{ margin: 0, fontSize: '0.86rem' }}>{t('enhance_empty_state')}</p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Feedback + Download Processed Image */}
+                {processingStatus.state === 'success' && (
+                  <div className="agrinex-notice success" style={{ marginTop: 0 }}>
+                    <CheckCircle2 size={16} />
+                    <span>{processingStatus.message}</span>
+                  </div>
+                )}
+                {processingStatus.state === 'error' && (
+                  <div className="agrinex-notice error" style={{ marginTop: 0 }}>
+                    <AlertCircle size={16} />
+                    <span>{processingStatus.message}</span>
+                  </div>
+                )}
+
+                {processedImage && (
+                  <div className="agrinex-split-meta-bar">
+                    <span>
+                      {activePreview === 'processed'
+                        ? t('processed_image_output')
+                        : t('original_uploaded_image')}
+                    </span>
+                    <button
+                      type="button"
+                      className="secondary-btn inline-btn"
+                      onClick={() => handleDownloadProcessedImage(processedImage)}
+                      disabled={downloadingProcessed}
+                    >
+                      <Download size={14} /> {t('download_processed_image')}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Bottom Action Bar — Analyze Selected Image Version */}
+        {originalImage && (
+          <div className="agrinex-analyze-bar">
+            <span className="agrinex-version-pill">
+              <CheckCircle2 size={15} />
+              {analysisImage === 'processed'
+                ? t('analyzing_version_processed')
+                : t('analyzing_version_original')}
+            </span>
+
+            <button
+              type="button"
+              className="primary-btn agrinex-primary-cta"
+              onClick={handleAnalyzeSoil}
+              disabled={analyzing || processingStatus.state === 'loading'}
+            >
+              {analyzing ? (
+                <>
+                  <span className="btn-spinner"></span> {t('analyzing_soil')}
+                </>
+              ) : (
+                <>
+                  <Sparkles size={17} /> {t('analyze_soil_cta')}
+                </>
+              )}
+            </button>
+          </div>
         )}
 
         {classificationError && (
@@ -615,8 +976,8 @@ function SoilImageUpload() {
         )}
       </section>
 
-      {/* 3. Concise Tabbed Analysis Result */}
-      {classificationResult && renderTabbedAnalysis(classificationResult, activeResultTab, setActiveResultTab, activeSoilTest)}
+      {/* 3. Simplified Farmer Soil Analysis Result */}
+      {classificationResult && renderFarmerAnalysis(classificationResult, activeSoilTest)}
 
       {/* 4. Compact Recent Soil Analyses Gallery */}
       <section className="agrinex-recent-section">
@@ -633,7 +994,9 @@ function SoilImageUpload() {
               className="form-control agrinex-filter-select"
               aria-label={t('all_farms')}
             >
-              <option value="">{t('all_farms')} ({images.length})</option>
+              <option value="">
+                {t('all_farms')} ({images.length})
+              </option>
               {farms.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.farm_name}
@@ -663,10 +1026,7 @@ function SoilImageUpload() {
                 <div key={img.id} className="agrinex-compact-card">
                   <div
                     className="agrinex-compact-thumb"
-                    onClick={() => {
-                      setModalTab('overview');
-                      setViewingImage(img);
-                    }}
+                    onClick={() => setViewingImage(img)}
                   >
                     {isUnavailable ? (
                       <div className="agrinex-thumb-missing" title={t('image_file_unavailable')}>
@@ -677,7 +1037,9 @@ function SoilImageUpload() {
                         src={getImageUrl(img.id, false, img._timestamp)}
                         alt={img.original_filename}
                         loading="lazy"
-                        onError={() => setBrokenImages((prev) => ({ ...prev, [`orig_${img.id}`]: true }))}
+                        onError={() =>
+                          setBrokenImages((prev) => ({ ...prev, [`orig_${img.id}`]: true }))
+                        }
                       />
                     )}
                   </div>
@@ -689,7 +1051,7 @@ function SoilImageUpload() {
                       </span>
                       {analysis ? (
                         <span className="agrinex-mini-soil-badge">
-                          {getSoilDisplayName(analysis)} • {analysis.confidence}%
+                          {getSoilDisplayName(analysis)}
                         </span>
                       ) : (
                         <span className="agrinex-mini-pending-badge">{t('pending_analysis')}</span>
@@ -697,19 +1059,22 @@ function SoilImageUpload() {
                     </div>
 
                     <div className="agrinex-compact-meta">
-                      <span><MapPin size={12} /> {getFarmDisplayName(img.farm_id)}</span>
-                      <span><Calendar size={12} /> {new Date(img.uploaded_at).toLocaleDateString()}</span>
-                      {img.processed_path && <span className="agrinex-opencv-dot">OpenCV</span>}
+                      <span>
+                        <MapPin size={12} /> {getFarmDisplayName(img.farm_id)}
+                      </span>
+                      <span>
+                        <Calendar size={12} /> {new Date(img.uploaded_at).toLocaleDateString()}
+                      </span>
+                      {img.processed_path && (
+                        <span className="agrinex-opencv-dot">{t('processed')}</span>
+                      )}
                     </div>
 
                     <div className="agrinex-compact-actions">
                       <button
                         type="button"
                         className="agrinex-act-btn"
-                        onClick={() => {
-                          setModalTab('overview');
-                          setViewingImage(img);
-                        }}
+                        onClick={() => setViewingImage(img)}
                       >
                         <Eye size={13} /> {t('view_details')}
                       </button>
@@ -718,18 +1083,26 @@ function SoilImageUpload() {
                         className="agrinex-act-btn"
                         onClick={() => handleClassifyStoredImage(img)}
                         disabled={galleryClassifyingId === img.id || img.file_available === false}
-                        title={img.file_available === false ? t('image_file_unavailable') : t('reanalyze')}
+                        title={
+                          img.file_available === false ? t('image_file_unavailable') : t('reanalyze')
+                        }
                       >
-                        <RefreshCw size={13} /> {galleryClassifyingId === img.id ? '...' : t('reanalyze')}
+                        <RefreshCw size={13} />{' '}
+                        {galleryClassifyingId === img.id ? '...' : t('reanalyze')}
                       </button>
                       <button
                         type="button"
                         className="agrinex-act-btn"
-                        onClick={() => handleProcessImage(img.id)}
-                        disabled={processingId === img.id || img.file_available === false}
-                        title={img.file_available === false ? t('image_file_unavailable') : t('process_image')}
+                        onClick={() => handleGalleryProcessImage(img.id)}
+                        disabled={galleryProcessingId === img.id || img.file_available === false}
+                        title={
+                          img.file_available === false
+                            ? t('image_file_unavailable')
+                            : t('process_image')
+                        }
                       >
-                        <Cpu size={13} /> {processingId === img.id ? '...' : t('run_opencv')}
+                        <Cpu size={13} />{' '}
+                        {galleryProcessingId === img.id ? '...' : t('run_opencv')}
                       </button>
                       <button
                         type="button"
@@ -748,18 +1121,27 @@ function SoilImageUpload() {
         )}
       </section>
 
-      {/* Full Comparison & Tabbed Analysis Modal */}
+      {/* Detail Modal */}
       {viewingImage && (
         <div className="image-modal-backdrop" onClick={() => setViewingImage(null)}>
-          <div className="image-modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 940 }}>
+          <div
+            className="image-modal-content"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 940 }}
+          >
             <div className="image-modal-header">
               <div>
                 <h3>{viewingImage.original_filename}</h3>
                 <small style={{ color: '#64748b' }}>
-                  {getFarmDisplayName(viewingImage.farm_id)} • {(viewingImage.file_size / 1024).toFixed(1)} KB
+                  {getFarmDisplayName(viewingImage.farm_id)} •{' '}
+                  {(viewingImage.file_size / 1024).toFixed(1)} KB
                 </small>
               </div>
-              <button className="modal-close-btn" onClick={() => setViewingImage(null)} aria-label={t('cancel')}>
+              <button
+                className="modal-close-btn"
+                onClick={() => setViewingImage(null)}
+                aria-label={t('cancel')}
+              >
                 <X size={20} />
               </button>
             </div>
@@ -770,7 +1152,8 @@ function SoilImageUpload() {
                   <span className="badge-tag original-tag">{t('original')}</span>
                 </div>
                 <div className="modal-img-wrapper">
-                  {viewingImage.file_available === false || brokenImages[`modal_orig_${viewingImage.id}`] ? (
+                  {viewingImage.file_available === false ||
+                  brokenImages[`modal_orig_${viewingImage.id}`] ? (
                     <div className="modal-unprocessed-box" style={{ color: '#94a3b8' }}>
                       <ImageOff size={36} />
                       <p>{t('image_file_unavailable')}</p>
@@ -779,7 +1162,12 @@ function SoilImageUpload() {
                     <img
                       src={getImageUrl(viewingImage.id, false, viewingImage._timestamp)}
                       alt={t('original')}
-                      onError={() => setBrokenImages((prev) => ({ ...prev, [`modal_orig_${viewingImage.id}`]: true }))}
+                      onError={() =>
+                        setBrokenImages((prev) => ({
+                          ...prev,
+                          [`modal_orig_${viewingImage.id}`]: true,
+                        }))
+                      }
                     />
                   )}
                 </div>
@@ -787,11 +1175,12 @@ function SoilImageUpload() {
 
               <div className="modal-image-col">
                 <div className="col-header">
-                  <span className="badge-tag processed-tag">{t('processed')} (OpenCV)</span>
+                  <span className="badge-tag processed-tag">{t('processed')}</span>
                 </div>
                 <div className="modal-img-wrapper">
                   {viewingImage.processed_path ? (
-                    viewingImage.processed_available === false || brokenImages[`modal_proc_${viewingImage.id}`] ? (
+                    viewingImage.processed_available === false ||
+                    brokenImages[`modal_proc_${viewingImage.id}`] ? (
                       <div className="modal-unprocessed-box" style={{ color: '#94a3b8' }}>
                         <ImageOff size={36} />
                         <p>{t('image_file_unavailable')}</p>
@@ -800,7 +1189,12 @@ function SoilImageUpload() {
                       <img
                         src={getImageUrl(viewingImage.id, true, viewingImage._timestamp)}
                         alt={t('processed')}
-                        onError={() => setBrokenImages((prev) => ({ ...prev, [`modal_proc_${viewingImage.id}`]: true }))}
+                        onError={() =>
+                          setBrokenImages((prev) => ({
+                            ...prev,
+                            [`modal_proc_${viewingImage.id}`]: true,
+                          }))
+                        }
                       />
                     )
                   ) : (
@@ -808,10 +1202,15 @@ function SoilImageUpload() {
                       <Cpu size={32} />
                       <button
                         className="primary-btn inline-btn"
-                        onClick={() => handleProcessImage(viewingImage.id)}
-                        disabled={processingId === viewingImage.id || viewingImage.file_available === false}
+                        onClick={() => handleGalleryProcessImage(viewingImage.id)}
+                        disabled={
+                          galleryProcessingId === viewingImage.id ||
+                          viewingImage.file_available === false
+                        }
                       >
-                        {processingId === viewingImage.id ? t('loading') : t('process_image')}
+                        {galleryProcessingId === viewingImage.id
+                          ? t('loading')
+                          : t('process_image')}
                       </button>
                     </div>
                   )}
@@ -821,15 +1220,16 @@ function SoilImageUpload() {
 
             {viewingImage.latest_analysis ? (
               <div style={{ marginTop: 18 }}>
-                {renderTabbedAnalysis(
+                {renderFarmerAnalysis(
                   viewingImage.latest_analysis,
-                  modalTab,
-                  setModalTab,
                   String(viewingImage.farm_id) === String(selectedFarmId)
-                    ? availableSoilTests.find((st) => String(st.id) === String(viewingImage.soil_test_id)) ||
+                    ? availableSoilTests.find(
+                        (st) => String(st.id) === String(viewingImage.soil_test_id)
+                      ) ||
                         availableSoilTests[0] ||
                         null
-                    : null
+                    : null,
+                  viewingImage
                 )}
               </div>
             ) : (
@@ -838,7 +1238,10 @@ function SoilImageUpload() {
                   type="button"
                   className="primary-btn inline-btn"
                   onClick={() => handleClassifyStoredImage(viewingImage)}
-                  disabled={galleryClassifyingId === viewingImage.id || viewingImage.file_available === false}
+                  disabled={
+                    galleryClassifyingId === viewingImage.id ||
+                    viewingImage.file_available === false
+                  }
                 >
                   <Sparkles size={16} /> {t('classify_soil')}
                 </button>

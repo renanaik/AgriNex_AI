@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Sprout,
   TreePine,
@@ -15,13 +16,20 @@ import {
   Trash2,
   Clock,
   HelpCircle,
+  ChevronDown,
+  ChevronUp,
+  FileText,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useLanguage } from '../context/LanguageContext';
 import api from '../api/axios';
+import NutrientDeficiencyCard from '../components/NutrientDeficiencyCard';
+import NutrientModelInfoPanel from '../components/NutrientModelInfoPanel';
+import AiModelInsights from '../components/AiModelInsights';
 
 function CropAdvisory() {
   const { t } = useLanguage();
+  const navigate = useNavigate();
 
   const [farms, setFarms] = useState([]);
   const [selectedFarmId, setSelectedFarmId] = useState('');
@@ -47,6 +55,7 @@ function CropAdvisory() {
   const [generating, setGenerating] = useState(false);
   const [activeReport, setActiveReport] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [showDetailedReport, setShowDetailedReport] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -442,8 +451,27 @@ function CropAdvisory() {
         </form>
       </div>
 
-      {/* Main Unified 8-Section Advisory Report */}
-      {activeReport && rpt && (
+      {/* Simplified Farmer-First Advisory View (Answers 4 Core Questions + Expandable Details) */}
+      {activeReport && rpt && (() => {
+        const mlPredCat = rpt.ml_nutrient_deficiency?.predicted_category;
+        const farmerIssueMap = {
+          'Nitrogen deficiency': t('nd_cat_nitrogen'),
+          'Phosphorus deficiency': t('nd_cat_phosphorus'),
+          'Potassium deficiency': t('nd_cat_potassium'),
+          'Multiple nutrient deficiencies': t('nd_cat_multiple'),
+          'No major nutrient deficiency': t('no_major_issue_detected'),
+        };
+        const mainIssueLabel = mlPredCat
+          ? (farmerIssueMap[mlPredCat] || mlPredCat)
+          : (rpt.identified_problems?.[0]?.title || t('no_major_issue_detected'));
+        const mainIssueDesc = mlPredCat
+          ? (rpt.ml_nutrient_deficiency?.agronomic_threshold_flags?.join(' • ') || rpt.ml_nutrient_deficiency?.recommended_actions?.[0] || '')
+          : (rpt.identified_problems?.[0]?.evidence || '');
+        const hasIssue = mlPredCat
+          ? mlPredCat !== 'No major nutrient deficiency'
+          : (rpt.identified_problems || []).length > 0;
+
+        return (
         <div className="card" style={{ marginBottom: 24 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, borderBottom: '1px solid #e2e8f0', paddingBottom: 14, marginBottom: 18 }}>
             <div>
@@ -460,170 +488,259 @@ function CropAdvisory() {
             </span>
           </div>
 
-          {/* 1. Soil Overview */}
-          <section style={{ marginBottom: 22 }}>
-            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_soil_overview')}</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, background: '#f0fdf4', padding: 14, borderRadius: 10 }}>
-              <div><strong>{t('farm_name')}:</strong> {rpt.soil_overview?.farm_name}</div>
-              <div><strong>{t('location')}:</strong> {rpt.soil_overview?.location || t('not_specified')}</div>
-              <div><strong>AI Soil Class:</strong> {rpt.soil_overview?.ai_predicted_soil_type || 'N/A'} {rpt.soil_overview?.ai_confidence ? `(${rpt.soil_overview.ai_confidence}%)` : ''}</div>
-              <div><strong>{t('season_label')}:</strong> {rpt.soil_overview?.season}</div>
-              <div><strong>{t('irrigation_label')}:</strong> {rpt.soil_overview?.irrigation_available}</div>
-            </div>
-          </section>
-
-          {/* 2. Image-Based Observations */}
-          <section style={{ marginBottom: 22 }}>
-            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_image_observations')}</h3>
-            <div style={{ padding: 14, border: '1px solid #e2e8f0', borderRadius: 10 }}>
-              <p><strong>Colour & Appearance:</strong> {rpt.image_observations?.colour_appearance}</p>
-              <p><strong>Surface Texture:</strong> {rpt.image_observations?.surface_texture}</p>
-              <p><strong>Moisture Visual Cue:</strong> {rpt.image_observations?.moisture_visual_cue}</p>
-              <p><strong>Crusting / Compaction Cue:</strong> {rpt.image_observations?.crusting_compaction_cue}</p>
-              <p><strong>Debris / Stones Cue:</strong> {rpt.image_observations?.debris_stones_cue}</p>
-              <p style={{ fontSize: 12, color: '#64748b', marginTop: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Info size={14} /> {rpt.image_observations?.limitation_note}
+          {/* Section A & B: 1. Soil Health Status & 2. Main Soil Issue */}
+          <div className="advisory-farmer-grid">
+            <section className={`advisory-hero-card ${getStatusClass(activeReport.overall_status)}`}>
+              <span className="nd-eyebrow">{t('soil_health_status')}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                {activeReport.overall_status === 'Healthy' ? (
+                  <CheckCircle2 size={20} color="#15803d" />
+                ) : (
+                  <AlertTriangle size={20} color="#b45309" />
+                )}
+                <h3 style={{ margin: 0 }}>{activeReport.overall_status}</h3>
+              </div>
+              <p style={{ margin: 0, fontSize: '0.9rem', color: '#334155' }}>
+                {rpt.combined_assessment?.summary}
               </p>
-            </div>
-          </section>
+            </section>
 
-          {/* 3. Soil Test Interpretation */}
-          <section style={{ marginBottom: 22 }}>
-            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_soil_test_interp')}</h3>
-            {rpt.soil_test_interpretation?.test_provided ? (
-              <div style={{ overflowX: 'auto' }}>
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Parameter</th>
-                      <th>Measured</th>
-                      <th>Status</th>
-                      <th>Interpretation</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {Object.entries(rpt.soil_test_interpretation.parameters || {}).map(([key, info]) => (
-                      <tr key={key}>
-                        <td style={{ textTransform: 'capitalize', fontWeight: 600 }}>{key.replace('_', ' ')}</td>
-                        <td>{info.value !== null && info.value !== undefined ? `${info.value} ${info.unit}` : 'Not provided'}</td>
-                        <td>{info.status}</td>
-                        <td>{info.note}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <small style={{ color: '#64748b', display: 'block', marginTop: 6 }}>{rpt.soil_test_interpretation.reference_note}</small>
+            <section className={`advisory-hero-card ${hasIssue ? 'status-attention' : 'status-healthy'}`}>
+              <span className="nd-eyebrow">{t('main_soil_issue')}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                {hasIssue ? (
+                  <AlertTriangle size={20} color="#b45309" />
+                ) : (
+                  <CheckCircle2 size={20} color="#15803d" />
+                )}
+                <h3 style={{ margin: 0 }}>{mainIssueLabel}</h3>
               </div>
-            ) : (
-              <p style={{ color: '#64748b' }}>No soil test readings provided.</p>
-            )}
-          </section>
+              {mainIssueDesc && (
+                <p style={{ margin: 0, fontSize: '0.88rem', color: '#475569' }}>
+                  {mainIssueDesc}
+                </p>
+              )}
+            </section>
+          </div>
 
-          {/* 4. Combined Soil Health Assessment */}
+          {/* Section C: 3. Recommended Actions */}
           <section style={{ marginBottom: 22 }}>
-            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_combined_assessment')}</h3>
-            <div style={{ padding: 14, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-              <p style={{ fontWeight: 600, marginBottom: 8 }}>{rpt.combined_assessment?.summary}</p>
-              <ul style={{ margin: 0, paddingLeft: 18 }}>
-                {(rpt.combined_assessment?.cross_source_synthesis || []).map((note, idx) => (
-                  <li key={idx} style={{ marginBottom: 4 }}>{note}</li>
-                ))}
-              </ul>
-            </div>
-          </section>
-
-          {/* 5. Identified Soil Problems */}
-          <section style={{ marginBottom: 22 }}>
-            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_identified_problems')}</h3>
-            {(rpt.identified_problems || []).length === 0 ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#166534' }}>
-                <CheckCircle2 size={18} /> No major soil problems identified.
-              </div>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
-                {rpt.identified_problems.map((p, idx) => (
-                  <div key={idx} style={{ padding: 12, borderRadius: 8, border: '1px solid #fecaca', background: '#fef2f2' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, color: '#991b1b' }}>
-                      <span><AlertTriangle size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} />{p.title}</span>
-                      <span style={{ fontSize: 12 }}>{p.severity}</span>
-                    </div>
-                    <p style={{ fontSize: 13, margin: '6px 0 0', color: '#7f1d1d' }}>{p.evidence}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* 6. Recommended Crops */}
-          <section style={{ marginBottom: 22 }}>
-            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_recommended_crops')}</h3>
-            {(rpt.recommended_crops?.qualifications || []).length > 0 && (
-              <div style={{ padding: 10, borderRadius: 8, background: '#fffbeb', border: '1px solid #fde68a', marginBottom: 12, fontSize: 13 }}>
-                {(rpt.recommended_crops.qualifications || []).map((q, i) => (
-                  <div key={i}>• {q}</div>
-                ))}
-              </div>
-            )}
-            <div className="advisory-grid">
-              {(rpt.recommended_crops?.crops || []).map((crop, idx) => (
-                <div key={idx} className="crop-card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <h4 style={{ margin: 0 }}>{crop.crop_name}</h4>
-                    <span style={{ fontSize: 12, fontWeight: 600, padding: '3px 8px', borderRadius: 999, ...getSuitabilityBadgeStyle(crop.suitability) }}>
-                      {crop.suitability}
-                    </span>
-                  </div>
-                  <p style={{ fontSize: 13, margin: '8px 0' }}>{crop.why_suitable}</p>
-                  <div style={{ fontSize: 12, color: '#334155' }}>
-                    <p><strong>Supporting:</strong> {(crop.supporting_characteristics || []).join('; ')}</p>
-                    <p><strong>Constraints:</strong> {(crop.affecting_problems || []).join('; ')}</p>
-                    <p><strong>Nutrients:</strong> {crop.nutrient_requirements}</p>
-                    <p><strong>Pre-cultivation:</strong> {(crop.pre_cultivation_improvements || []).join('; ')}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <small style={{ color: '#64748b', display: 'block', marginTop: 8 }}>{rpt.recommended_crops?.disclaimer}</small>
-          </section>
-
-          {/* 7. Soil Improvement Plan */}
-          <section style={{ marginBottom: 22 }}>
-            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_improvement_plan')}</h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {(rpt.soil_improvement_plan || []).map((item, idx) => (
-                <div key={idx} style={{ padding: 14, borderRadius: 10, border: '1px solid #bbf7d0', background: '#f0fdf4' }}>
-                  <h4 style={{ margin: '0 0 8px', color: '#166534' }}>{item.problem}</h4>
-                  <p style={{ margin: '4px 0', fontSize: 13 }}><strong>{t('what_to_do')}:</strong> {item.what_to_do}</p>
-                  <p style={{ margin: '4px 0', fontSize: 13 }}><strong>{t('why_needed')}:</strong> {item.why_needed}</p>
-                  <p style={{ margin: '4px 0', fontSize: 13 }}><strong>{t('how_it_helps')}:</strong> {item.how_it_helps}</p>
-                  <p style={{ margin: '4px 0', fontSize: 13 }}><strong>{t('when_to_do')}:</strong> {item.when_to_do}</p>
-                  <p style={{ margin: '4px 0', fontSize: 13, color: '#92400e' }}>
-                    <ShieldAlert size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                    <strong>{t('precautions')}:</strong> {item.precautions}
+            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('recommended_actions_title')}</h3>
+            <div className="advisory-simple-actions">
+              {(rpt.soil_improvement_plan || []).slice(0, 4).map((item, idx) => (
+                <div key={idx} className="advisory-simple-action-card">
+                  <h4 style={{ margin: '0 0 6px', color: '#166534', fontSize: '0.98rem' }}>{item.problem}</h4>
+                  <p style={{ margin: '0 0 6px', fontSize: '0.88rem', color: '#0f172a' }}>
+                    <strong>{t('what_to_do')}:</strong> {item.what_to_do}
+                  </p>
+                  <p style={{ margin: 0, fontSize: '0.84rem', color: '#475569' }}>
+                    <strong>{t('why_it_helps_label')}:</strong> {item.how_it_helps}
                   </p>
                 </div>
               ))}
             </div>
           </section>
 
-          {/* 8. Additional Tests or Information Needed */}
-          <section>
-            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_additional_info')}</h3>
-            {(rpt.additional_info_needed || []).length === 0 ? (
-              <p style={{ color: '#166534' }}>All key soil, location, and crop context inputs were provided.</p>
-            ) : (
-              <ul style={{ margin: 0, paddingLeft: 18, color: '#475569' }}>
-                {rpt.additional_info_needed.map((u, idx) => (
-                  <li key={idx} style={{ marginBottom: 4 }}>
-                    <HelpCircle size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                    {u}
-                  </li>
-                ))}
-              </ul>
-            )}
+          {/* Section D: 4. Suitable Crops */}
+          <section style={{ marginBottom: 20 }}>
+            <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('suitable_crops_title')}</h3>
+            <div className="advisory-grid">
+              {(rpt.recommended_crops?.crops || []).map((crop, idx) => (
+                <div key={idx} className="crop-card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <h4 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <Sprout size={16} color="#15803d" /> {crop.crop_name}
+                    </h4>
+                    <span style={{ fontSize: 12, fontWeight: 600, padding: '3px 8px', borderRadius: 999, ...getSuitabilityBadgeStyle(crop.suitability) }}>
+                      {crop.suitability}
+                    </span>
+                  </div>
+                  <p style={{ fontSize: 13, margin: '8px 0', color: '#1e293b' }}>{crop.why_suitable}</p>
+                  <div style={{ fontSize: 12, color: '#475569' }}>
+                    {rpt.soil_overview?.season && rpt.soil_overview.season !== 'Not specified' && (
+                      <span><strong>{t('season_label')}:</strong> {rpt.soil_overview.season} • </span>
+                    )}
+                    <span>{crop.nutrient_requirements}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
           </section>
+
+          {/* AI Model Insights: Hybrid Fusion + Grad-CAM + SHAP */}
+          <div style={{ marginBottom: 20 }}>
+            <AiModelInsights
+              soilImageId={activeReport.soil_image_id || null}
+              soilTestId={activeReport.soil_test_id || null}
+              farmId={activeReport.farm_id || null}
+              farmImages={
+                String(activeReport.farm_id) === String(selectedFarmId) ? farmImages : null
+              }
+              readings={
+                activeReport.soil_test_id
+                  ? null
+                  : {
+                      nitrogen: rpt.soil_test_interpretation?.parameters?.nitrogen?.value,
+                      phosphorus: rpt.soil_test_interpretation?.parameters?.phosphorus?.value,
+                      potassium: rpt.soil_test_interpretation?.parameters?.potassium?.value,
+                      ph: rpt.soil_test_interpretation?.parameters?.ph?.value,
+                      organic_matter: rpt.soil_test_interpretation?.parameters?.organic_matter?.value,
+                      moisture: rpt.soil_test_interpretation?.parameters?.moisture?.value,
+                    }
+              }
+            />
+          </div>
+
+          {/* Section E: Expandable Detailed Soil Report */}
+          <div>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <button
+                type="button"
+                className="agrinex-collapsible-toggle"
+                style={{ flex: 1 }}
+                onClick={() => setShowDetailedReport((prev) => !prev)}
+                aria-expanded={showDetailedReport}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <FileText size={16} />
+                  {showDetailedReport ? t('hide_detailed_report') : t('view_detailed_report')}
+                </span>
+                {showDetailedReport ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
+              </button>
+              <button
+                type="button"
+                className="secondary-btn inline-btn"
+                onClick={() => navigate('/reports')}
+              >
+                <FileText size={15} /> {t('go_to_full_reports')}
+              </button>
+            </div>
+
+            {showDetailedReport && (
+              <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #e2e8f0' }}>
+                <section style={{ marginBottom: 20 }}>
+                  <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_soil_overview')}</h3>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, background: '#f8fafc', padding: 14, borderRadius: 10 }}>
+                    <div><strong>{t('farm_name')}:</strong> {rpt.soil_overview?.farm_name}</div>
+                    <div><strong>{t('location')}:</strong> {rpt.soil_overview?.location || t('not_specified')}</div>
+                    <div><strong>AI Soil Class:</strong> {rpt.soil_overview?.ai_predicted_soil_type || 'N/A'} {rpt.soil_overview?.ai_confidence ? `(${rpt.soil_overview.ai_confidence}%)` : ''}</div>
+                    <div><strong>{t('season_label')}:</strong> {rpt.soil_overview?.season}</div>
+                    <div><strong>{t('irrigation_label')}:</strong> {rpt.soil_overview?.irrigation_available}</div>
+                  </div>
+                </section>
+
+                <section style={{ marginBottom: 20 }}>
+                  <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_soil_test_interp')}</h3>
+                  {rpt.soil_test_interpretation?.test_provided ? (
+                    <div style={{ overflowX: 'auto' }}>
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Parameter</th>
+                            <th>Measured</th>
+                            <th>Status</th>
+                            <th>Interpretation</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {Object.entries(rpt.soil_test_interpretation.parameters || {}).map(([key, info]) => (
+                            <tr key={key}>
+                              <td style={{ textTransform: 'capitalize', fontWeight: 600 }}>{key.replace('_', ' ')}</td>
+                              <td>{info.value !== null && info.value !== undefined ? `${info.value} ${info.unit}` : 'Not provided'}</td>
+                              <td>{info.status}</td>
+                              <td>{info.note}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <small style={{ color: '#64748b', display: 'block', marginTop: 6 }}>{rpt.soil_test_interpretation.reference_note}</small>
+                      {rpt.ml_nutrient_deficiency && (
+                        <>
+                          <NutrientDeficiencyCard
+                            prediction={rpt.ml_nutrient_deficiency}
+                            readings={{
+                              nitrogen: rpt.soil_test_interpretation.parameters?.nitrogen?.value,
+                              phosphorus: rpt.soil_test_interpretation.parameters?.phosphorus?.value,
+                              potassium: rpt.soil_test_interpretation.parameters?.potassium?.value,
+                              ph: rpt.soil_test_interpretation.parameters?.ph?.value,
+                              organic_matter: rpt.soil_test_interpretation.parameters?.organic_matter?.value,
+                              moisture: rpt.soil_test_interpretation.parameters?.moisture?.value,
+                            }}
+                            timestamp={activeReport.created_at}
+                          />
+                          <NutrientModelInfoPanel />
+                        </>
+                      )}
+                    </div>
+                  ) : (
+                    <p style={{ color: '#64748b' }}>No soil test readings provided.</p>
+                  )}
+                </section>
+
+                <section style={{ marginBottom: 20 }}>
+                  <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_image_observations')}</h3>
+                  <div style={{ padding: 14, border: '1px solid #e2e8f0', borderRadius: 10 }}>
+                    <p><strong>Colour & Appearance:</strong> {rpt.image_observations?.colour_appearance}</p>
+                    <p><strong>Surface Texture:</strong> {rpt.image_observations?.surface_texture}</p>
+                    <p><strong>Moisture Visual Cue:</strong> {rpt.image_observations?.moisture_visual_cue}</p>
+                    <p><strong>Crusting / Compaction Cue:</strong> {rpt.image_observations?.crusting_compaction_cue}</p>
+                    <p><strong>Debris / Stones Cue:</strong> {rpt.image_observations?.debris_stones_cue}</p>
+                    <p style={{ fontSize: 12, color: '#64748b', marginTop: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <Info size={14} /> {rpt.image_observations?.limitation_note}
+                    </p>
+                  </div>
+                </section>
+
+                <section style={{ marginBottom: 20 }}>
+                  <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_combined_assessment')}</h3>
+                  <div style={{ padding: 14, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                    <ul style={{ margin: 0, paddingLeft: 18 }}>
+                      {(rpt.combined_assessment?.cross_source_synthesis || []).map((note, idx) => (
+                        <li key={idx} style={{ marginBottom: 4 }}>{note}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </section>
+
+                <section style={{ marginBottom: 20 }}>
+                  <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_improvement_plan')}</h3>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {(rpt.soil_improvement_plan || []).map((item, idx) => (
+                      <div key={idx} style={{ padding: 12, borderRadius: 10, border: '1px solid #bbf7d0', background: '#f0fdf4' }}>
+                        <h4 style={{ margin: '0 0 6px', color: '#166534' }}>{item.problem}</h4>
+                        <p style={{ margin: '4px 0', fontSize: 13 }}><strong>{t('what_to_do')}:</strong> {item.what_to_do}</p>
+                        <p style={{ margin: '4px 0', fontSize: 13 }}><strong>{t('why_needed')}:</strong> {item.why_needed}</p>
+                        <p style={{ margin: '4px 0', fontSize: 13 }}><strong>{t('when_to_do')}:</strong> {item.when_to_do}</p>
+                        <p style={{ margin: '4px 0', fontSize: 13, color: '#92400e' }}>
+                          <ShieldAlert size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                          <strong>{t('precautions')}:</strong> {item.precautions}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section>
+                  <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_additional_info')}</h3>
+                  {(rpt.additional_info_needed || []).length === 0 ? (
+                    <p style={{ color: '#166534' }}>All key soil, location, and crop context inputs were provided.</p>
+                  ) : (
+                    <ul style={{ margin: 0, paddingLeft: 18, color: '#475569' }}>
+                      {rpt.additional_info_needed.map((u, idx) => (
+                        <li key={idx} style={{ marginBottom: 4 }}>
+                          <HelpCircle size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                          {u}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </div>
+            )}
+          </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Saved Advisory Reports List */}
       <div className="card">

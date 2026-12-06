@@ -306,3 +306,53 @@ def generate_visual_comparison(image_path: str, output_path: str, seed: int = 42
     combined = np.hstack(labeled)
     cv2.imwrite(output_path, combined)
     return output_path
+
+
+def apply_interactive_preprocessing(
+    bgr: np.ndarray,
+    flip_horizontal: bool = False,
+    flip_vertical: bool = False,
+    rotate_90_steps: int = 0,
+    brightness: int = 0,
+    background_removal: bool = False,
+    apply_clahe: bool = True,
+    clahe_clip_limit: float = 3.0,
+    max_dim: int = 800,
+) -> np.ndarray:
+    """
+    Apply interactive OpenCV operations using the shared preprocessing primitives.
+    Original image on disk is never modified by this function.
+    """
+    if bgr is None or bgr.size == 0:
+        raise ValueError("Input image array is empty.")
+
+    img = _resize_if_needed(bgr.copy(), max_dim=max_dim)
+
+    if flip_horizontal:
+        img = cv2.flip(img, 1)
+    if flip_vertical:
+        img = cv2.flip(img, 0)
+
+    steps = int(rotate_90_steps) % 4
+    if steps == 1:
+        img = cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE)
+    elif steps == 2:
+        img = cv2.rotate(img, cv2.ROTATE_180)
+    elif steps == 3:
+        img = cv2.rotate(img, cv2.ROTATE_90_COUNTERCLOCKWISE)
+
+    if brightness != 0:
+        img = cv2.convertScaleAbs(img, alpha=1.0, beta=float(brightness))
+
+    if apply_clahe:
+        img = apply_color_correction(
+            img,
+            enable_white_balance=False,
+            clahe_clip_limit=clahe_clip_limit,
+            clahe_tile_grid=(8, 8),
+        )
+
+    if background_removal:
+        img, _ = remove_background_grabcut(img)
+
+    return img

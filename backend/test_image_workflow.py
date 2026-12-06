@@ -191,6 +191,92 @@ def test_full_image_workflow():
         assert len(proc_file_res.content) > 0
         print(f" -> Confirmed: Processed image served ({len(proc_file_res.content)} bytes).")
 
+        # 6b. Test pre-analysis workflow: upload with auto_analyze=false -> process -> classify processed vs original -> reset
+        print("\n[F2] Testing Pre-Analysis Preprocessing & Version-Selective Classification...")
+        # Create an image with a bright border and dark textured center soil patch for background removal
+        contrast_arr = np.full((300, 300, 3), 235, dtype=np.uint8)
+        contrast_arr[60:240, 60:240] = (45, 70, 110)
+        noise_patch = np.random.randint(0, 25, (180, 180, 3), dtype=np.uint8)
+        contrast_arr[60:240, 60:240] = cv2.add(contrast_arr[60:240, 60:240], noise_patch)
+        contrast_buf = io.BytesIO()
+        Image.fromarray(cv2.cvtColor(contrast_arr, cv2.COLOR_BGR2RGB)).save(contrast_buf, format="PNG")
+        pre_orig_bytes = contrast_buf.getvalue()
+
+        up_no_auto = client.post(
+            "/api/images/upload",
+            headers=headers_a,
+            files={"file": ("soil_preproc.png", pre_orig_bytes, "image/png")},
+            data={"farm_id": str(farm_a.id), "auto_analyze": "false"},
+        )
+        assert up_no_auto.status_code == 201
+        pre_data = up_no_auto.json()
+        pre_id = pre_data["id"]
+        created_image_ids.append(pre_id)
+        assert pre_data["latest_analysis"] is None, "auto_analyze=false should defer classification"
+
+        orig_before = client.get(f"/api/images/{pre_id}/file?token={token_a}")
+        assert orig_before.status_code == 200
+        assert orig_before.content == pre_orig_bytes
+
+        # Apply color correction + brightness
+        pre_proc = client.post(
+            f"/api/images/{pre_id}/process",
+            headers=headers_a,
+            json={"apply_clahe": True, "brightness": 15, "background_removal": False},
+        )
+        assert pre_proc.status_code == 200
+        assert pre_proc.json()["processed_available"] is True
+
+        proc_clahe_res = client.get(f"/api/images/{pre_id}/processed?token={token_a}")
+        assert proc_clahe_res.status_code == 200
+        assert proc_clahe_res.content != pre_orig_bytes, "Color correction should modify processed bytes"
+        orig_after_clahe = client.get(f"/api/images/{pre_id}/file?token={token_a}")
+        assert orig_after_clahe.status_code == 200
+        assert orig_after_clahe.content == pre_orig_bytes, "Original file bytes must stay unchanged after processing"
+
+        # Apply background removal from original
+        bg_proc = client.post(
+            f"/api/images/{pre_id}/process",
+            headers=headers_a,
+            json={"apply_clahe": False, "brightness": 0, "background_removal": True},
+        )
+        assert bg_proc.status_code == 200
+        assert bg_proc.json()["processed_available"] is True
+        proc_bg_res = client.get(f"/api/images/{pre_id}/processed?token={token_a}")
+        assert proc_bg_res.status_code == 200
+        assert proc_bg_res.content != pre_orig_bytes, "Background removal should modify processed bytes"
+        assert proc_bg_res.content != proc_clahe_res.content, "Background removal output should differ from CLAHE output"
+        orig_after_bg = client.get(f"/api/images/{pre_id}/file?token={token_a}")
+        assert orig_after_bg.content == pre_orig_bytes, "Original file bytes must stay unchanged after background removal"
+
+        # Classify processed version
+        cls_proc = client.post(
+            f"/api/images/{pre_id}/classify",
+            headers=headers_a,
+            json={"use_processed": True},
+        )
+        assert cls_proc.status_code == 200
+        assert cls_proc.json()["image_version_used"] == "processed"
+        assert cls_proc.json().get("predicted_soil_type")
+
+        # Classify original version
+        cls_orig = client.post(
+            f"/api/images/{pre_id}/classify",
+            headers=headers_a,
+            json={"use_processed": False},
+        )
+        assert cls_orig.status_code == 200
+        assert cls_orig.json()["image_version_used"] == "original"
+        assert cls_orig.json().get("predicted_soil_type")
+
+        # Reset removes processed file cleanly while preserving original
+        reset_res = client.post(f"/api/images/{pre_id}/process", headers=headers_a, json={"reset": True})
+        assert reset_res.status_code == 200
+        assert reset_res.json()["processed_available"] is False
+        assert reset_res.json()["file_available"] is True
+        assert client.get(f"/api/images/{pre_id}/file?token={token_a}").content == pre_orig_bytes
+        assert client.post(f"/api/images/{pre_id}/classify", headers=headers_a, json={"use_processed": True}).status_code == 404
+
         # 7. Verify strict farmer-wise ownership isolation
         print("\n[G] Testing Access Restrictions & Ownership Isolation...")
         # Farmer B tries to list images

@@ -1,0 +1,166 @@
+{
+  "model_name": "GradientBoostingClassifier (scikit-learn)",
+  "model_version": "1.0.0-experimental-gb",
+  "is_experimental": true,
+  "trained_at_utc": "2026-12-01T12:35:28.767976+00:00",
+  "features": [
+    "nitrogen",
+    "phosphorus",
+    "potassium",
+    "ph",
+    "organic_matter",
+    "moisture"
+  ],
+  "classes": [
+    "Nitrogen deficiency",
+    "Phosphorus deficiency",
+    "Potassium deficiency",
+    "Multiple nutrient deficiencies",
+    "No major nutrient deficiency"
+  ],
+  "agronomic_thresholds": {
+    "nitrogen_low_mg_kg": 100.0,
+    "phosphorus_low_mg_kg": 25.0,
+    "potassium_low_mg_kg": 120.0,
+    "ph_acidic": 5.5,
+    "ph_alkaline": 8.2,
+    "organic_matter_low_pct": 1.5,
+    "moisture_low_pct": 15.0
+  },
+  "dataset": {
+    "source": "Threshold-labelled synthetic soil test benchmark (real DB data insufficient)",
+    "total_samples": 1500,
+    "train_samples": 1200,
+    "test_samples": 300,
+    "samples_per_class": 300,
+    "missing_optional_rate": 0.12,
+    "missing_counts_in_dataset": {
+      "nitrogen": 0,
+      "phosphorus": 0,
+      "potassium": 0,
+      "ph": 0,
+      "organic_matter": 194,
+      "moisture": 148
+    },
+    "existing_db_soil_tests": {
+      "db_accessible": true,
+      "total_rows": 15,
+      "unique_rows": 9,
+      "threshold_label_distribution": {
+        "Nitrogen deficiency": 1,
+        "Phosphorus deficiency": 0,
+        "Potassium deficiency": 0,
+        "Multiple nutrient deficiencies": 4,
+        "No major nutrient deficiency": 10
+      }
+    }
+  },
+  "evaluation": {
+    "accuracy": 0.9967,
+    "macro_precision": 0.9967,
+    "macro_recall": 0.9967,
+    "macro_f1": 0.9967,
+    "weighted_precision": 0.9967,
+    "weighted_recall": 0.9967,
+    "weighted_f1": 0.9967,
+    "confusion_matrix_labels": [
+      "Nitrogen deficiency",
+      "Phosphorus deficiency",
+      "Potassium deficiency",
+      "Multiple nutrient deficiencies",
+      "No major nutrient deficiency"
+    ],
+    "confusion_matrix": [
+      [
+        60,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        59,
+        0,
+        0,
+        1
+      ],
+      [
+        0,
+        0,
+        60,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        60,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        60
+      ]
+    ],
+    "per_class_metrics": {
+      "Nitrogen deficiency": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1_score": 1.0,
+        "support": 60
+      },
+      "Phosphorus deficiency": {
+        "precision": 1.0,
+        "recall": 0.9833,
+        "f1_score": 0.9916,
+        "support": 60
+      },
+      "Potassium deficiency": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1_score": 1.0,
+        "support": 60
+      },
+      "Multiple nutrient deficiencies": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1_score": 1.0,
+        "support": 60
+      },
+      "No major nutrient deficiency": {
+        "precision": 0.9836,
+        "recall": 1.0,
+        "f1_score": 0.9917,
+        "support": 60
+      }
+    },
+    "feature_importances": {
+      "nitrogen": 0.2744,
+      "phosphorus": 0.3057,
+      "potassium": 0.2947,
+      "ph": 0.0077,
+      "organic_matter": 0.1093,
+      "moisture": 0.0082
+    },
+    "train_median_imputation_values": {
+      "nitrogen": 143.41,
+      "phosphorus": 38.88,
+      "potassium": 168.34,
+      "ph": 6.675,
+      "organic_matter": 1.73,
+      "moisture": 23.265
+    },
+    "db_sanity_check": {
+      "total_db_rows": 15,
+      "unique_db_rows": 9,
+      "agreement_with_threshold_labels": 1.0,
+      "note": "Database rows are existing AgriNex SoilTest records (mostly test/sample entries). They were NOT included in training; agreement is measured against threshold-derived labels."
+    }
+  },
+  "limitations": "Existing PostgreSQL soil_tests records (15 rows, 9 unique vectors) are too small and lack laboratory plant-tissue / yield-trial ground truth for real-world ML training. Training and test metrics reflect agreement with ICAR/FAO agronomic threshold rules under simulated sampling noise and missingness, NOT clinical or field-trial validation."
+}

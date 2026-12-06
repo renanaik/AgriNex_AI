@@ -12,6 +12,7 @@ from schemas import (
 )
 from dependencies import get_current_user
 from routers.image_router import build_soil_image_response, build_analysis_response
+from routers.soil_test_router import build_soil_test_response
 
 router = APIRouter(prefix="/api/farms", tags=["Farms"])
 
@@ -289,7 +290,7 @@ def get_farm_history(
         total_analyses=len(analyses),
         latest_analysis=latest_analysis_resp,
         images=[build_soil_image_response(img) for img in images],
-        soil_tests=[SoilTestResponse.model_validate(t) for t in tests],
+        soil_tests=[build_soil_test_response(t) for t in tests],
         analyses=[build_analysis_response(a) for a in analyses],
         timeline=timeline,
     )

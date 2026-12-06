@@ -140,6 +140,20 @@ function Dashboard() {
         ))}
       </section>
 
+      <section className="nd-dashboard-banner">
+        <div>
+          <strong>{t('nd_dashboard_title')}</strong>
+          <p style={{ margin: '4px 0 0', fontSize: '0.88rem', color: '#475569' }}>
+            {recentTests.length > 0 && recentTests[0]?.nutrient_deficiency
+              ? `${t('nd_latest_status')}: ${recentTests[0].nutrient_deficiency.predicted_category} (${recentTests.filter((rt) => rt.nutrient_deficiency && rt.nutrient_deficiency.predicted_category !== 'No major nutrient deficiency').length}/${recentTests.length} ${t('nd_recent_with_deficiency')})`
+              : t('nd_dashboard_desc')}
+          </p>
+        </div>
+        <button className="primary-btn inline-btn" onClick={() => navigate('/soil-test')}>
+          {t('predict_nutrient_deficiency')}
+        </button>
+      </section>
+
       <section className="content-section">
         <div className="section-heading">
           <h2>{t('recent_analysis')}</h2>

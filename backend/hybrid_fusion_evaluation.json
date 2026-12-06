@@ -1,0 +1,116 @@
+{
+  "evaluation_scope": "Component Baselines, XAI Fidelity, and Multi-Modal Integration Check",
+  "image_model_heldout_real_test": {
+    "dataset_dir": "backend/dataset/test",
+    "total_images": 32,
+    "accuracy": 0.2188,
+    "macro_f1": 0.2075,
+    "avg_latency_ms": 111.83
+  },
+  "structured_model_heldout_benchmark": {
+    "dataset_type": "Threshold-labelled synthetic soil test benchmark (real DB data insufficient)",
+    "test_samples": 300,
+    "accuracy": 0.9967,
+    "macro_f1": 0.9967
+  },
+  "gradcam_checks": [
+    {
+      "true_class": "Alluvial_Soil",
+      "predicted_soil": "Mountain_Soil",
+      "gradcam_target_class": "Mountain_Soil",
+      "dimensions_match": true,
+      "inference_invariant_after_gradcam": true
+    },
+    {
+      "true_class": "Arid_Soil",
+      "predicted_soil": "Arid_Soil",
+      "gradcam_target_class": "Arid_Soil",
+      "dimensions_match": true,
+      "inference_invariant_after_gradcam": true
+    },
+    {
+      "true_class": "Black_Soil",
+      "predicted_soil": "Mountain_Soil",
+      "gradcam_target_class": "Mountain_Soil",
+      "dimensions_match": true,
+      "inference_invariant_after_gradcam": true
+    },
+    {
+      "true_class": "Laterite_Soil",
+      "predicted_soil": "Black_Soil",
+      "gradcam_target_class": "Black_Soil",
+      "dimensions_match": true,
+      "inference_invariant_after_gradcam": true
+    },
+    {
+      "true_class": "Mountain_Soil",
+      "predicted_soil": "Mountain_Soil",
+      "gradcam_target_class": "Mountain_Soil",
+      "dimensions_match": true,
+      "inference_invariant_after_gradcam": true
+    },
+    {
+      "true_class": "Red_Soil",
+      "predicted_soil": "Red_Soil",
+      "gradcam_target_class": "Red_Soil",
+      "dimensions_match": true,
+      "inference_invariant_after_gradcam": true
+    },
+    {
+      "true_class": "Yellow_Soil",
+      "predicted_soil": "Arid_Soil",
+      "gradcam_target_class": "Arid_Soil",
+      "dimensions_match": true,
+      "inference_invariant_after_gradcam": true
+    }
+  ],
+  "shap_five_class_checks": [
+    {
+      "predicted_category": "Nitrogen deficiency",
+      "explained_class": "Nitrogen deficiency",
+      "class_matches": true,
+      "additivity_delta": 0.0,
+      "strongest_feature": "nitrogen"
+    },
+    {
+      "predicted_category": "Phosphorus deficiency",
+      "explained_class": "Phosphorus deficiency",
+      "class_matches": true,
+      "additivity_delta": 0.0,
+      "strongest_feature": "phosphorus"
+    },
+    {
+      "predicted_category": "Potassium deficiency",
+      "explained_class": "Potassium deficiency",
+      "class_matches": true,
+      "additivity_delta": 0.0,
+      "strongest_feature": "potassium"
+    },
+    {
+      "predicted_category": "Multiple nutrient deficiencies",
+      "explained_class": "Multiple nutrient deficiencies",
+      "class_matches": true,
+      "additivity_delta": 0.0,
+      "strongest_feature": "potassium"
+    },
+    {
+      "predicted_category": "No major nutrient deficiency",
+      "explained_class": "No major nutrient deficiency",
+      "class_matches": true,
+      "additivity_delta": 0.0,
+      "strongest_feature": "nitrogen"
+    }
+  ],
+  "fusion_functional_checks": {
+    "hybrid_mode": "hybrid",
+    "hybrid_modalities": [
+      "image",
+      "soil_test"
+    ],
+    "hybrid_health_tier": "Critical",
+    "image_only_fabricated_nutrient": false,
+    "soil_test_only_fabricated_image": false
+  },
+  "paired_multimodal_dataset_available": false,
+  "accuracy_comparison_conclusion": "No paired independent dataset exists in AgriNex containing matched soil photographs, chemical NPK/pH laboratory assays, and field ground-truth labels for the same samples. Because MobileNetV3 (7 visual soil taxonomy classes) and Gradient Boosting (5 nutrient deficiency classes) predict different target tasks, hybrid fusion CANNOT claim higher classification accuracy than the individual models on independent ground truth. Instead, it delivers complementary cross-modal diagnostic coverage when both modalities are supplied."
+}

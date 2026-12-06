@@ -12,6 +12,7 @@ from routers.soil_test_router import router as soil_test_router
 from routers.image_router import router as image_router
 from routers.soil_classifier_router import router as soil_classifier_router
 from routers.advisory_router import router as advisory_router
+from routers.explainability_fusion_router import router as explainability_fusion_router
 from soil_classifier import classifier_service
 
 
@@ -60,6 +61,7 @@ app.include_router(soil_test_router)
 app.include_router(image_router)
 app.include_router(soil_classifier_router)
 app.include_router(advisory_router)
+app.include_router(explainability_fusion_router)
 
 
 @app.get("/")

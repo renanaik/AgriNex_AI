@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 
 from soil_classifier import SOIL_INFO, MODEL_NAME, MODEL_VERSION
+from nutrient_classifier import nutrient_classifier_service
 
 ADVISORY_VERSION = "1.0.0-agronomic-rules"
 
@@ -939,6 +940,14 @@ def generate_combined_advisory(
     """
     visual = extract_visual_observations(image_path, predicted_soil_type, confidence)
     test_interp = interpret_soil_test(soil_test)
+
+    ml_nutrient_deficiency = None
+    if soil_test and nutrient_classifier_service.is_loaded:
+        try:
+            ml_nutrient_deficiency = nutrient_classifier_service.predict_deficiency(soil_test)
+        except Exception:
+            ml_nutrient_deficiency = None
+
     combined = synthesize_combined_assessment(visual, test_interp, farm, season, irrigation_available)
     crops = recommend_crops(visual, test_interp, farm, season, irrigation_available)
     improvement_plan = generate_improvement_plan(combined["problems"])
@@ -951,6 +960,12 @@ def generate_combined_advisory(
         "recorded_soil_type": farm.get("soil_type"),
         "ai_predicted_soil_type": visual.get("predicted_soil_name"),
         "ai_confidence": visual.get("confidence"),
+        "nutrient_deficiency_prediction": (
+            ml_nutrient_deficiency["predicted_category"] if ml_nutrient_deficiency else None
+        ),
+        "nutrient_deficiency_confidence": (
+            ml_nutrient_deficiency["confidence"] if ml_nutrient_deficiency else None
+        ),
         "season": season or "Not specified",
         "irrigation_available": irrigation_available or "Not specified",
         "overall_status": combined["overall_status"],
@@ -963,6 +978,7 @@ def generate_combined_advisory(
         "soil_overview": soil_overview,
         "image_observations": visual,
         "soil_test_interpretation": test_interp,
+        "ml_nutrient_deficiency": ml_nutrient_deficiency,
         "combined_assessment": combined,
         "identified_problems": combined["problems"],
         "recommended_crops": crops,

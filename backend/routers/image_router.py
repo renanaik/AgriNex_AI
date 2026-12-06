@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 from fastapi import (
     APIRouter, Depends, HTTPException, UploadFile, File, Form,
-    Query, Header, Request, status
+    Query, Header, Request, Body, status
 )
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
@@ -21,11 +21,11 @@ from config import (
 )
 from database import get_db
 from models import User, SoilImage, Farm, SoilTest, SoilAnalysis
-from schemas import SoilImageResponse, SoilAnalysisResponse
+from schemas import SoilImageResponse, SoilAnalysisResponse, ImageProcessRequest, ImageClassifyRequest
 from dependencies import get_current_user
 from auth import decode_access_token
 from soil_classifier import classifier_service, SOIL_INFO, DISCLAIMER_TEXT, MODEL_NAME, MODEL_VERSION
-from preprocessing import apply_color_correction
+from preprocessing import apply_interactive_preprocessing
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ def _get_extension(filename: str) -> str:
     return filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
 
 
-def build_analysis_response(analysis: SoilAnalysis) -> SoilAnalysisResponse:
+def build_analysis_response(analysis: SoilAnalysis, image_version_used: Optional[str] = None) -> SoilAnalysisResponse:
     """Format a SoilAnalysis SQLAlchemy model into SoilAnalysisResponse."""
     soil_info = SOIL_INFO.get(analysis.predicted_soil_type)
     probs = analysis.probabilities or {}
@@ -72,6 +72,7 @@ def build_analysis_response(analysis: SoilAnalysis) -> SoilAnalysisResponse:
         quality_status=quality_status,
         quality_warning=quality_warning,
         confidence_warning=confidence_warning,
+        image_version_used=image_version_used,
     )
 
 
@@ -154,6 +155,7 @@ async def upload_image(
     file: UploadFile = File(...),
     farm_id: Optional[int] = Form(None),
     soil_test_id: Optional[int] = Form(None),
+    auto_analyze: bool = Form(True),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -179,6 +181,8 @@ async def upload_image(
             soil_test_id = int(request.query_params["soil_test_id"])
         except ValueError:
             pass
+    if "auto_analyze" in request.query_params:
+        auto_analyze = request.query_params["auto_analyze"].lower() not in ("false", "0", "no")
 
     # 1. Ownership validation
     target_farm = None
@@ -294,9 +298,9 @@ async def upload_image(
     with open(file_path, "wb") as f:
         f.write(content)
 
-    # 8. Run MobileNetV3-Small classifier on the image
+    # 8. Run MobileNetV3-Small classifier on the image if auto_analyze is enabled
     classification_data = None
-    if classifier_service.is_loaded and normalized_pil_image is not None:
+    if auto_analyze and classifier_service.is_loaded and normalized_pil_image is not None:
         try:
             classification_data = classifier_service.classify_image(normalized_pil_image)
         except Exception as e:
@@ -406,12 +410,14 @@ def get_image_analyses(
 @router.post("/{image_id}/classify/", response_model=SoilAnalysisResponse, include_in_schema=False)
 def classify_stored_image(
     image_id: int,
+    use_processed: bool = Query(False),
+    options: Optional[ImageClassifyRequest] = Body(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Run or re-run MobileNetV3-Small AI classification on an already stored image
-    and persist the result in PostgreSQL soil_analyses.
+    (either original or processed version) and persist the result in PostgreSQL soil_analyses.
     """
     image = db.query(SoilImage).filter(
         SoilImage.id == image_id, SoilImage.user_id == current_user.id
@@ -419,8 +425,20 @@ def classify_stored_image(
     if not image:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
 
-    if not image.file_path or not os.path.isfile(image.file_path):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Original image file not found on disk")
+    classify_processed = bool(use_processed or (options and options.use_processed))
+    if classify_processed:
+        if not image.processed_path or not os.path.isfile(image.processed_path):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Processed image not available on disk. Apply preprocessing first or analyze original.",
+            )
+        target_path = image.processed_path
+        version_used = "processed"
+    else:
+        if not image.file_path or not os.path.isfile(image.file_path):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Original image file not found on disk")
+        target_path = image.file_path
+        version_used = "original"
 
     if not classifier_service.is_loaded:
         raise HTTPException(
@@ -429,7 +447,7 @@ def classify_stored_image(
         )
 
     try:
-        with Image.open(image.file_path) as pil_img:
+        with Image.open(target_path) as pil_img:
             transposed = ImageOps.exif_transpose(pil_img)
             res = classifier_service.classify_image(transposed)
     except Exception as e:
@@ -452,7 +470,7 @@ def classify_stored_image(
     db.add(analysis)
     db.commit()
     db.refresh(analysis)
-    return build_analysis_response(analysis)
+    return build_analysis_response(analysis, image_version_used=version_used)
 
 
 @router.get("/{image_id}/file")
@@ -495,17 +513,13 @@ def get_processed_image(
 @router.post("/{image_id}/process/", response_model=SoilImageResponse, include_in_schema=False)
 def process_image(
     image_id: int,
+    options: Optional[ImageProcessRequest] = Body(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
-    Apply OpenCV preprocessing to a soil image:
-    1. Read with cv2.imread
-    2. Resize to max 800x800 keeping aspect ratio
-    3. Apply Gaussian blur to reduce noise
-    4. Apply CLAHE (Contrast Limited Adaptive Histogram Equalization) on LAB color space
-    5. Save processed image to backend/processed/farm_<farm_id>/
-    6. Update DB record with processed_path
+    Apply OpenCV preprocessing to a soil image using shared backend/preprocessing.py functions.
+    Preserves the original uploaded image on disk.
     """
     image = db.query(SoilImage).filter(
         SoilImage.id == image_id, SoilImage.user_id == current_user.id
@@ -516,6 +530,20 @@ def process_image(
     if not image.file_path or not os.path.isfile(image.file_path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Original file not found on disk")
 
+    opts = options or ImageProcessRequest()
+
+    if opts.reset:
+        old_processed = image.processed_path
+        image.processed_path = None
+        db.commit()
+        db.refresh(image)
+        if old_processed and os.path.isfile(old_processed):
+            try:
+                os.remove(old_processed)
+            except OSError:
+                pass
+        return build_soil_image_response(image)
+
     img = cv2.imread(image.file_path)
     if img is None:
         raise HTTPException(
@@ -523,21 +551,16 @@ def process_image(
             detail="Could not read image file",
         )
 
-    # 1. Resize maintaining aspect ratio
-    h, w = img.shape[:2]
-    max_dim = 800
-    if h > max_dim or w > max_dim:
-        scale = max_dim / max(h, w)
-        new_w = int(w * scale)
-        new_h = int(h * scale)
-        img = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
-
-    # 2. Controlled noise suppression & CLAHE in LAB color space (via shared preprocessing module)
-    processed_img = apply_color_correction(
+    processed_img = apply_interactive_preprocessing(
         img,
-        enable_white_balance=False,
+        flip_horizontal=opts.flip_horizontal,
+        flip_vertical=opts.flip_vertical,
+        rotate_90_steps=opts.rotate_90_steps,
+        brightness=opts.brightness,
+        background_removal=opts.background_removal,
+        apply_clahe=opts.apply_clahe,
         clahe_clip_limit=3.0,
-        clahe_tile_grid=(8, 8),
+        max_dim=800,
     )
 
     # 4. Save to processed directory (farm-organized)

@@ -1,23 +1,38 @@
 {
-  "total_curated_images": 0,
-  "verified_real_photographs": 0,
+  "total_curated_images": 245,
+  "verified_real_photographs": 245,
   "unverified_or_synthetic_in_curated": 0,
   "rejected_count": 0,
   "counts_by_class": {
-    "Alluvial_Soil": 0,
-    "Arid_Soil": 0,
-    "Black_Soil": 0,
-    "Laterite_Soil": 0,
-    "Mountain_Soil": 0,
-    "Red_Soil": 0,
-    "Yellow_Soil": 0
+    "Alluvial_Soil": 35,
+    "Arid_Soil": 36,
+    "Black_Soil": 36,
+    "Laterite_Soil": 36,
+    "Mountain_Soil": 36,
+    "Red_Soil": 30,
+    "Yellow_Soil": 36
   },
-  "counts_by_source": {},
-  "counts_by_licence": {},
+  "counts_by_source": {
+    "Wikimedia Commons": 194,
+    "ISRIC / Wikimedia Commons": 43,
+    "USDA NRCS (via Wikimedia Commons)": 8
+  },
+  "counts_by_licence": {
+    "CC BY-SA 3.0": 97,
+    "CC BY-SA 4.0": 87,
+    "CC0": 9,
+    "CC BY 4.0": 7,
+    "Public domain": 24,
+    "CC BY-SA 2.5": 3,
+    "CC BY 2.0": 8,
+    "CC BY-SA 2.0": 3,
+    "CC BY 3.0": 6,
+    "CC BY 3.0 de": 1
+  },
   "counts_by_split": {
-    "train": 0,
-    "validation": 0,
-    "test": 0
+    "train": 172,
+    "validation": 41,
+    "test": 32
   },
   "rejected": []
 }
