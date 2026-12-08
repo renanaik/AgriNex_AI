@@ -170,20 +170,22 @@ def test_full_image_workflow():
         assert file_res_query.content == jpeg_bytes
         print(" -> Confirmed: Original file served via ?token= query parameter.")
 
-        # 6. Verify OpenCV CLAHE preprocessing
+        # 6. Verify OpenCV CLAHE preprocessing & zero server path exposure in API JSON
         print("\n[F] Testing OpenCV Image Preprocessing & Processed Storage...")
+        assert img_data["file_path"] is None, "API JSON should not expose internal file_path!"
+        assert img_data["file_url"] == f"/api/images/{img_id}/file"
         proc_res = client.post(f"/api/images/{img_id}/process", headers=headers_a)
         assert proc_res.status_code == 200, f"Processing failed: {proc_res.text}"
         proc_data = proc_res.json()
-        proc_path = proc_data["processed_path"]
-        assert proc_path is not None, "processed_path is None!"
-        assert os.path.exists(proc_path), f"Processed file does not exist at {proc_path}!"
-        print(f" -> Processed image created on disk: {proc_path}")
+        assert proc_data["file_path"] is None and proc_data["processed_path"] is None
+        assert proc_data["processed_available"] is True
+        assert proc_data["processed_url"] == f"/api/images/{img_id}/processed"
 
-        # Check DB updated
+        # Check DB updated with real disk path internally
         db.refresh(db_img)
-        assert db_img.processed_path == proc_path, "DB processed_path not updated!"
-        print(" -> Confirmed: PostgreSQL updated with processed_path.")
+        proc_path = db_img.processed_path
+        assert proc_path is not None and os.path.exists(proc_path), "DB processed_path not updated on disk!"
+        print(f" -> Confirmed: PostgreSQL updated with processed_path while public API redacts paths.")
 
         # Serve processed image
         proc_file_res = client.get(f"/api/images/{img_id}/processed?token={token_a}")

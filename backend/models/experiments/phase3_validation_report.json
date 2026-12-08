@@ -1,0 +1,360 @@
+{
+  "dataset_audit": {
+    "total_images": 245,
+    "split_counts": {
+      "train": 172,
+      "validation": 41,
+      "test": 32
+    },
+    "class_counts": {
+      "Alluvial_Soil": 35,
+      "Arid_Soil": 36,
+      "Black_Soil": 36,
+      "Laterite_Soil": 36,
+      "Mountain_Soil": 36,
+      "Red_Soil": 30,
+      "Yellow_Soil": 36
+    },
+    "decode_errors_count": 0,
+    "decode_errors": [],
+    "exact_sha256_duplicates_count": 0,
+    "cross_split_source_group_leaks_count": 3,
+    "extreme_aspect_ratio_count": 66,
+    "monolith_profile_or_rock_count": 123,
+    "surface_candidate_count": 122,
+    "strict_supported_surface_count": 35,
+    "manual_review_flagged_count": 213,
+    "surface_by_class": {
+      "Alluvial_Soil": 15,
+      "Arid_Soil": 20,
+      "Black_Soil": 20,
+      "Laterite_Soil": 14,
+      "Mountain_Soil": 14,
+      "Red_Soil": 25,
+      "Yellow_Soil": 14
+    }
+  },
+  "cnn_production_model_test": {
+    "split": "test",
+    "sample_count": 32,
+    "accuracy": 0.2188,
+    "macro_precision": 0.2905,
+    "macro_recall": 0.2048,
+    "macro_f1": 0.2075,
+    "weighted_precision": 0.2656,
+    "weighted_recall": 0.2188,
+    "weighted_f1": 0.2082,
+    "mean_confidence_pct": 70.15,
+    "labels": [
+      "Alluvial_Soil",
+      "Arid_Soil",
+      "Black_Soil",
+      "Laterite_Soil",
+      "Mountain_Soil",
+      "Red_Soil",
+      "Yellow_Soil"
+    ],
+    "confusion_matrix": [
+      [
+        0,
+        1,
+        0,
+        1,
+        2,
+        0,
+        0
+      ],
+      [
+        0,
+        3,
+        1,
+        1,
+        1,
+        0,
+        0
+      ],
+      [
+        1,
+        1,
+        0,
+        1,
+        1,
+        0,
+        1
+      ],
+      [
+        0,
+        0,
+        1,
+        0,
+        3,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        1,
+        2,
+        2,
+        0,
+        0
+      ],
+      [
+        0,
+        1,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      [
+        0,
+        3,
+        0,
+        1,
+        0,
+        0,
+        1
+      ]
+    ],
+    "per_class_report": {
+      "Alluvial_Soil": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 4.0
+      },
+      "Arid_Soil": {
+        "precision": 0.3333,
+        "recall": 0.5,
+        "f1-score": 0.4,
+        "support": 6.0
+      },
+      "Black_Soil": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 5.0
+      },
+      "Laterite_Soil": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 4.0
+      },
+      "Mountain_Soil": {
+        "precision": 0.2,
+        "recall": 0.4,
+        "f1-score": 0.2667,
+        "support": 5.0
+      },
+      "Red_Soil": {
+        "precision": 1.0,
+        "recall": 0.3333,
+        "f1-score": 0.5,
+        "support": 3.0
+      },
+      "Yellow_Soil": {
+        "precision": 0.5,
+        "recall": 0.2,
+        "f1-score": 0.2857,
+        "support": 5.0
+      }
+    }
+  },
+  "cnn_production_model_validation": {
+    "split": "validation",
+    "sample_count": 41,
+    "accuracy": 0.122,
+    "macro_precision": 0.1222,
+    "macro_recall": 0.1371,
+    "macro_f1": 0.1024,
+    "weighted_precision": 0.1275,
+    "weighted_recall": 0.122,
+    "weighted_f1": 0.0967,
+    "mean_confidence_pct": 63.58,
+    "labels": [
+      "Alluvial_Soil",
+      "Arid_Soil",
+      "Black_Soil",
+      "Laterite_Soil",
+      "Mountain_Soil",
+      "Red_Soil",
+      "Yellow_Soil"
+    ],
+    "confusion_matrix": [
+      [
+        0,
+        2,
+        0,
+        1,
+        2,
+        0,
+        0
+      ],
+      [
+        1,
+        2,
+        1,
+        1,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        1,
+        0,
+        6,
+        0,
+        0
+      ],
+      [
+        0,
+        2,
+        0,
+        1,
+        1,
+        0,
+        0
+      ],
+      [
+        1,
+        2,
+        0,
+        2,
+        1,
+        0,
+        0
+      ],
+      [
+        1,
+        1,
+        0,
+        3,
+        3,
+        0,
+        0
+      ],
+      [
+        0,
+        2,
+        0,
+        1,
+        3,
+        0,
+        0
+      ]
+    ],
+    "per_class_report": {
+      "Alluvial_Soil": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 5.0
+      },
+      "Arid_Soil": {
+        "precision": 0.1818,
+        "recall": 0.4,
+        "f1-score": 0.25,
+        "support": 5.0
+      },
+      "Black_Soil": {
+        "precision": 0.5,
+        "recall": 0.1429,
+        "f1-score": 0.2222,
+        "support": 7.0
+      },
+      "Laterite_Soil": {
+        "precision": 0.1111,
+        "recall": 0.25,
+        "f1-score": 0.1538,
+        "support": 4.0
+      },
+      "Mountain_Soil": {
+        "precision": 0.0625,
+        "recall": 0.1667,
+        "f1-score": 0.0909,
+        "support": 6.0
+      },
+      "Red_Soil": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 8.0
+      },
+      "Yellow_Soil": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 6.0
+      }
+    }
+  },
+  "gradient_boosting_validation": {
+    "evaluation_type": "Independent seed=2026 threshold-aligned synthetic held-out benchmark",
+    "holdout_samples": 600,
+    "holdout_accuracy": 0.985,
+    "holdout_macro_precision": 0.9851,
+    "holdout_macro_recall": 0.985,
+    "holdout_macro_f1": 0.985,
+    "five_fold_macro_f1_scores": [
+      0.9666,
+      0.9917,
+      0.975,
+      0.9752,
+      0.975
+    ],
+    "five_fold_macro_f1_mean": 0.9767,
+    "labels": [
+      "Nitrogen deficiency",
+      "Phosphorus deficiency",
+      "Potassium deficiency",
+      "Multiple nutrient deficiencies",
+      "No major nutrient deficiency"
+    ],
+    "confusion_matrix": [
+      [
+        119,
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        120,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        118,
+        2,
+        0
+      ],
+      [
+        1,
+        2,
+        0,
+        117,
+        0
+      ],
+      [
+        1,
+        0,
+        2,
+        0,
+        117
+      ]
+    ],
+    "scientific_caveat": "Labels in this benchmark mirror the defined agronomic threshold rules rather than observed crop yield response trials. High accuracy proves consistent rule reproduction and imputation stability, not real-world clinical agronomic generalization."
+  },
+  "production_model_preserved": true,
+  "production_checkpoint": "backend/models/soil_model.pth"
+}

@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Leaf, Lock, Mail, Globe, Eye, EyeOff, ArrowRight, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useAuth } from '../context/AuthContext';
-import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/useAuth';
+import { useLanguage } from '../context/useLanguage';
 
 function LoginPage() {
   const [email, setEmail] = useState('');
@@ -49,7 +49,7 @@ function LoginPage() {
             value={language}
             onChange={(e) => switchLanguage(e.target.value)}
             className="auth-lang-select"
-            aria-label="Language"
+            aria-label={t('aria_select_language')}
           >
             <option value="en">English</option>
             <option value="gu">ગુજરાતી</option>
@@ -65,31 +65,23 @@ function LoginPage() {
           <div className="banner-content">
             <div className="banner-pill">
               <ShieldCheck size={16} />
-              <span>{language === 'gu' ? 'સુરક્ષિત ખેડૂત પોર્ટલ' : 'Secure Agricultural Portal'}</span>
+              <span>{t('auth_portal_badge')}</span>
             </div>
-            <h2>
-              {language === 'gu'
-                ? 'જમીન પરીક્ષણ અને પાક વિશ્લેષણ પ્લેટફોર્મ'
-                : 'Smart Soil Health & Farm Intelligence'}
-            </h2>
-            <p className="banner-subtext">
-              {language === 'gu'
-                ? 'તમારી જમીનના NPK, pH સ્તર અને છબી વિશ્લેષણ દ્વારા પાક ઉત્પાદનમાં વૈજ્ઞાનિક વધારો મેળવો.'
-                : 'Monitor real-time soil fertility, track NPK parameters, and unlock OpenCV image processing tailored for your fields.'}
-            </p>
+            <h2>{t('auth_hero_title')}</h2>
+            <p className="banner-subtext">{t('auth_hero_desc')}</p>
 
             <div className="banner-feature-list">
               <div className="feature-item">
                 <CheckCircle2 size={18} className="feat-check" />
-                <span>{language === 'gu' ? 'ખેડૂત-વાર સુરક્ષિત અને અલગ ડેટા' : 'Strict Farmer Data Isolation & Privacy'}</span>
+                <span>{t('auth_feat_isolation')}</span>
               </div>
               <div className="feature-item">
                 <CheckCircle2 size={18} className="feat-check" />
-                <span>{language === 'gu' ? 'OpenCV જમીન છબી પ્રક્રિયા' : 'OpenCV CLAHE Soil Texture Processing'}</span>
+                <span>{t('auth_feat_opencv')}</span>
               </div>
               <div className="feature-item">
                 <CheckCircle2 size={18} className="feat-check" />
-                <span>{language === 'gu' ? 'પાક અને ખાતર વિશ્લેષણ' : 'Targeted Crop Advisory & Fertilizer Schedules'}</span>
+                <span>{t('auth_feat_advisory')}</span>
               </div>
             </div>
           </div>
@@ -99,11 +91,7 @@ function LoginPage() {
         <div className="auth-form-container">
           <div className="auth-form-header">
             <h3>{t('welcome_back')}</h3>
-            <p className="auth-form-subtext">
-              {language === 'gu'
-                ? 'તમારા એકાઉન્ટમાં લોગિન કરવા માટે માહિતી દાખલ કરો'
-                : 'Sign in to access your farms, soil tests, and reports'}
-            </p>
+            <p className="auth-form-subtext">{t('monitor_soil')}</p>
           </div>
 
           <form onSubmit={handleSubmit} className="auth-inner-form" noValidate>
@@ -144,7 +132,7 @@ function LoginPage() {
                   type="button"
                   className="password-toggle-btn"
                   onClick={() => setShowPassword(!showPassword)}
-                  aria-label="Toggle password visibility"
+                  aria-label={t('aria_toggle_password')}
                 >
                   {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>

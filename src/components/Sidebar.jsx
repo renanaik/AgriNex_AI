@@ -1,4 +1,3 @@
-import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -13,8 +12,8 @@ import {
   Leaf,
   X
 } from 'lucide-react';
-import { useLanguage } from '../context/LanguageContext';
-import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/useLanguage';
+import { useAuth } from '../context/useAuth';
 
 function Sidebar({ isOpen, onClose }) {
   const { t } = useLanguage();
@@ -48,7 +47,7 @@ function Sidebar({ isOpen, onClose }) {
             <Leaf size={24} />
             <h2>{t('app_name')}</h2>
           </div>
-          <button className="sidebar-close-btn" onClick={onClose} aria-label="Close sidebar">
+          <button className="sidebar-close-btn" onClick={onClose} aria-label={t('aria_close_sidebar')}>
             <X size={20} />
           </button>
         </div>

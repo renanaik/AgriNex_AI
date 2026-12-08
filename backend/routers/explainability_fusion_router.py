@@ -13,7 +13,7 @@ import logging
 import os
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -32,6 +32,8 @@ from nutrient_classifier import nutrient_classifier_service
 from explainability_gradcam import gradcam_service
 from explainability_shap import shap_explainer_service
 from fusion_service import hybrid_fusion_service
+from i18n_ai import localize_gradcam_output, localize_hybrid_fusion, localize_shap_output
+import storage_service
 
 logger = logging.getLogger(__name__)
 
@@ -42,15 +44,15 @@ def _resolve_owned_image_path(
     image: SoilImage,
     use_processed: bool,
 ) -> tuple[str, str]:
-    """Validate and resolve disk path internally without exposing paths in errors."""
+    """Validate storage reference (local or s3://) without exposing paths in errors."""
     if use_processed:
-        if not image.processed_path or not os.path.isfile(image.processed_path):
+        if not storage_service.exists(image.processed_path):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Processed image version is unavailable for this soil photo.",
             )
         return image.processed_path, "processed"
-    if not image.file_path or not os.path.isfile(image.file_path):
+    if not storage_service.exists(image.file_path):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Original soil image content is unavailable.",
@@ -77,6 +79,7 @@ def explain_image_gradcam(
     image_id: int,
     use_processed: bool = Query(False),
     target_class: Optional[str] = Query(None),
+    x_language: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -99,9 +102,12 @@ def explain_image_gradcam(
     target_path, version_used = _resolve_owned_image_path(image, use_processed)
 
     try:
-        result = gradcam_service.generate_gradcam_from_path(
-            target_path, target_class=target_class
-        )
+        with storage_service.materialize_local_path(target_path) as local_path:
+            if not local_path:
+                raise FileNotFoundError("Soil image file could not be located.")
+            result = gradcam_service.generate_gradcam_from_path(
+                local_path, target_class=target_class
+            )
     except ValueError as val_err:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(val_err))
     except FileNotFoundError:
@@ -116,23 +122,24 @@ def explain_image_gradcam(
             detail="Unable to generate Grad-CAM explanation for this soil image.",
         )
 
+    loc = localize_gradcam_output(result, x_language or current_user.language_preference)
     return GradCAMResponse(
         soil_image_id=image.id,
         image_version_used=version_used,
-        predicted_soil=result["predicted_soil"],
-        predicted_soil_name=result["predicted_soil_name"],
-        target_class=result["target_class"],
-        confidence=result["confidence"],
-        target_layer=result["target_layer"],
-        feature_map_shape=result["feature_map_shape"],
-        image_width=result["image_width"],
-        image_height=result["image_height"],
-        overlay_width=result["overlay_width"],
-        overlay_height=result["overlay_height"],
-        hotspot_region=result["hotspot_region"],
-        high_activation_area_pct=result["high_activation_area_pct"],
-        explanation=result["explanation"],
-        overlay_image_base64=result["overlay_image_base64"],
+        predicted_soil=loc["predicted_soil"],
+        predicted_soil_name=loc["predicted_soil_name"],
+        target_class=loc["target_class"],
+        confidence=loc["confidence"],
+        target_layer=loc["target_layer"],
+        feature_map_shape=loc["feature_map_shape"],
+        image_width=loc["image_width"],
+        image_height=loc["image_height"],
+        overlay_width=loc["overlay_width"],
+        overlay_height=loc["overlay_height"],
+        hotspot_region=loc["hotspot_region"],
+        high_activation_area_pct=loc["high_activation_area_pct"],
+        explanation=loc["explanation"],
+        overlay_image_base64=loc["overlay_image_base64"],
     )
 
 
@@ -164,9 +171,12 @@ def get_image_gradcam_png(
     target_path, _ = _resolve_owned_image_path(image, use_processed)
 
     try:
-        result = gradcam_service.generate_gradcam_from_path(
-            target_path, target_class=target_class
-        )
+        with storage_service.materialize_local_path(target_path) as local_path:
+            if not local_path:
+                raise FileNotFoundError("Soil image file could not be located.")
+            result = gradcam_service.generate_gradcam_from_path(
+                local_path, target_class=target_class
+            )
     except ValueError as val_err:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(val_err))
     except Exception as exc:
@@ -185,6 +195,7 @@ def get_image_gradcam_png(
 @router.post("/api/soil-tests/explain-shap/", response_model=ShapExplanationResponse, include_in_schema=False)
 def explain_soil_test_shap_post(
     data: ShapExplainRequest,
+    x_language: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -232,6 +243,7 @@ def explain_soil_test_shap_post(
             detail="Unable to compute SHAP explanation for this soil test.",
         )
 
+    shap_res = localize_shap_output(shap_res, x_language or current_user.language_preference)
     return ShapExplanationResponse(soil_test_id=resolved_test_id, **shap_res)
 
 
@@ -241,6 +253,7 @@ def explain_soil_test_shap_get(
     test_id: int,
     target_class: Optional[str] = Query(None),
     include_chart: bool = Query(True),
+    x_language: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -274,6 +287,7 @@ def explain_soil_test_shap_get(
             detail="Unable to compute SHAP explanation for this soil test.",
         )
 
+    shap_res = localize_shap_output(shap_res, x_language or current_user.language_preference)
     return ShapExplanationResponse(soil_test_id=test.id, **shap_res)
 
 
@@ -283,6 +297,7 @@ def explain_soil_test_shap_get(
 @router.post("/api/fusion/predict/", response_model=HybridFusionResponse, include_in_schema=False)
 def predict_hybrid_fusion(
     data: HybridFusionRequest,
+    x_language: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -352,11 +367,39 @@ def predict_hybrid_fusion(
             "moisture": st.moisture,
         }
 
+    gradcam_out = None
+    shap_out = None
     try:
-        fusion_res = hybrid_fusion_service.predict_hybrid(
-            image_path=image_path,
-            soil_test=soil_test_payload,
-        )
+        with storage_service.materialize_local_path(image_path) as local_img_path:
+            fusion_res = hybrid_fusion_service.predict_hybrid(
+                image_path=local_img_path,
+                soil_test=soil_test_payload,
+            )
+
+            if data.include_explainability:
+                if local_img_path is not None and resolved_image_id is not None:
+                    try:
+                        g_res = gradcam_service.generate_gradcam_from_path(local_img_path)
+                        gradcam_out = GradCAMResponse(
+                            soil_image_id=resolved_image_id,
+                            image_version_used=image_version_used,
+                            predicted_soil=g_res["predicted_soil"],
+                            predicted_soil_name=g_res["predicted_soil_name"],
+                            target_class=g_res["target_class"],
+                            confidence=g_res["confidence"],
+                            target_layer=g_res["target_layer"],
+                            feature_map_shape=g_res["feature_map_shape"],
+                            image_width=g_res["image_width"],
+                            image_height=g_res["image_height"],
+                            overlay_width=g_res["overlay_width"],
+                            overlay_height=g_res["overlay_height"],
+                            hotspot_region=g_res["hotspot_region"],
+                            high_activation_area_pct=g_res["high_activation_area_pct"],
+                            explanation=g_res["explanation"],
+                            overlay_image_base64=g_res["overlay_image_base64"],
+                        )
+                    except Exception as exc:
+                        logger.warning("Grad-CAM skipped in hybrid response: %s", exc)
     except ValueError as val_err:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(val_err))
     except RuntimeError as rt_err:
@@ -368,43 +411,30 @@ def predict_hybrid_fusion(
             detail="Unable to generate hybrid soil assessment.",
         )
 
-    gradcam_out = None
-    shap_out = None
-    if data.include_explainability:
-        if image_path is not None and resolved_image_id is not None:
-            try:
-                g_res = gradcam_service.generate_gradcam_from_path(image_path)
-                gradcam_out = GradCAMResponse(
-                    soil_image_id=resolved_image_id,
-                    image_version_used=image_version_used,
-                    predicted_soil=g_res["predicted_soil"],
-                    predicted_soil_name=g_res["predicted_soil_name"],
-                    target_class=g_res["target_class"],
-                    confidence=g_res["confidence"],
-                    target_layer=g_res["target_layer"],
-                    feature_map_shape=g_res["feature_map_shape"],
-                    image_width=g_res["image_width"],
-                    image_height=g_res["image_height"],
-                    overlay_width=g_res["overlay_width"],
-                    overlay_height=g_res["overlay_height"],
-                    hotspot_region=g_res["hotspot_region"],
-                    high_activation_area_pct=g_res["high_activation_area_pct"],
-                    explanation=g_res["explanation"],
-                    overlay_image_base64=g_res["overlay_image_base64"],
-                )
-            except Exception as exc:
-                logger.warning("Grad-CAM skipped in hybrid response: %s", exc)
-        if soil_test_payload is not None:
-            try:
-                s_res = shap_explainer_service.explain_prediction(soil_test_payload, include_chart=True)
-                shap_out = ShapExplanationResponse(soil_test_id=resolved_test_id, **s_res)
-            except Exception as exc:
-                logger.warning("SHAP skipped in hybrid response: %s", exc)
+    if data.include_explainability and soil_test_payload is not None:
+        try:
+            s_res = shap_explainer_service.explain_prediction(soil_test_payload, include_chart=True)
+            shap_out = ShapExplanationResponse(soil_test_id=resolved_test_id, **s_res)
+        except Exception as exc:
+            logger.warning("SHAP skipped in hybrid response: %s", exc)
+
+    lang = x_language or current_user.language_preference
+    loc_fusion = localize_hybrid_fusion(fusion_res, lang)
+    loc_gradcam = (
+        GradCAMResponse(**localize_gradcam_output(gradcam_out.model_dump(), lang))
+        if gradcam_out is not None
+        else None
+    )
+    loc_shap = (
+        ShapExplanationResponse(**localize_shap_output(shap_out.model_dump(), lang))
+        if shap_out is not None
+        else None
+    )
 
     return HybridFusionResponse(
         soil_image_id=resolved_image_id,
         soil_test_id=resolved_test_id,
-        gradcam=gradcam_out,
-        shap_explanation=shap_out,
-        **fusion_res,
+        gradcam=loc_gradcam,
+        shap_explanation=loc_shap,
+        **loc_fusion,
     )

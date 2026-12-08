@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Sprout,
@@ -19,16 +19,23 @@ import {
   ChevronDown,
   ChevronUp,
   FileText,
+  Download,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage } from '../context/useLanguage';
+import { useAuth } from '../context/useAuth';
 import api from '../api/axios';
 import NutrientDeficiencyCard from '../components/NutrientDeficiencyCard';
 import NutrientModelInfoPanel from '../components/NutrientModelInfoPanel';
 import AiModelInsights from '../components/AiModelInsights';
+import FertilizerSchedulePanel from '../components/FertilizerSchedulePanel';
+import SpeakAdvisoryButton from '../components/SpeakAdvisoryButton';
+import { downloadAuthenticatedPdf } from '../utils/downloadPdf';
+import { saveOfflineUserData, loadOfflineUserData } from '../utils/offlineCache';
 
 function CropAdvisory() {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
+  const { user } = useAuth();
   const navigate = useNavigate();
 
   const [farms, setFarms] = useState([]);
@@ -56,6 +63,7 @@ function CropAdvisory() {
   const [activeReport, setActiveReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showDetailedReport, setShowDetailedReport] = useState(false);
+  const [offlineNotice, setOfflineNotice] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -66,18 +74,51 @@ function CropAdvisory() {
           api.get('/api/advisory'),
         ]);
         if (!mounted) return;
-        if (farmsRes.status === 'fulfilled' && Array.isArray(farmsRes.value.data)) {
-          const flist = farmsRes.value.data;
-          setFarms(flist);
-          if (flist.length > 0) {
-            setSelectedFarmId(String(flist[0].id));
+
+        const bothNetworkFailed =
+          farmsRes.status === 'rejected' &&
+          !farmsRes.reason?.response &&
+          advRes.status === 'rejected' &&
+          !advRes.reason?.response;
+
+        if (bothNetworkFailed && user?.id) {
+          const cached = loadOfflineUserData(user.id, `advisories_${language}`);
+          if (cached?.data) {
+            const flist = cached.data.farms || [];
+            const alist = cached.data.savedAdvisories || [];
+            setFarms(flist);
+            setSelectedFarmId((prev) => prev || (flist.length > 0 ? String(flist[0].id) : ''));
+            setSavedAdvisories(alist);
+            setActiveReport((prev) =>
+              prev ? alist.find((a) => a.id === prev.id) || alist[0] || null : alist[0] || null
+            );
+            setOfflineNotice(true);
+            return;
           }
         }
-        if (advRes.status === 'fulfilled' && Array.isArray(advRes.value.data)) {
-          setSavedAdvisories(advRes.value.data);
-          if (advRes.value.data.length > 0) {
-            setActiveReport(advRes.value.data[0]);
-          }
+
+        const flist =
+          farmsRes.status === 'fulfilled' && Array.isArray(farmsRes.value.data)
+            ? farmsRes.value.data
+            : [];
+        const alist =
+          advRes.status === 'fulfilled' && Array.isArray(advRes.value.data)
+            ? advRes.value.data
+            : [];
+
+        setFarms(flist);
+        setSelectedFarmId((prev) => prev || (flist.length > 0 ? String(flist[0].id) : ''));
+        setSavedAdvisories(alist);
+        setActiveReport((prev) =>
+          prev ? alist.find((a) => a.id === prev.id) || alist[0] || null : alist[0] || null
+        );
+        setOfflineNotice(false);
+
+        if (user?.id && (farmsRes.status === 'fulfilled' || advRes.status === 'fulfilled')) {
+          saveOfflineUserData(user.id, `advisories_${language}`, {
+            farms: flist,
+            savedAdvisories: alist,
+          });
         }
       } catch (err) {
         console.error('Failed to load advisory initial data', err);
@@ -89,15 +130,17 @@ function CropAdvisory() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [user?.id, language]);
 
   // Whenever selectedFarmId changes, fetch images and soil tests strictly for THAT farm
   useEffect(() => {
     if (!selectedFarmId) {
-      setFarmImages([]);
-      setFarmTests([]);
-      setSelectedImageId('');
-      setSelectedTestId('');
+      Promise.resolve().then(() => {
+        setFarmImages([]);
+        setFarmTests([]);
+        setSelectedImageId('');
+        setSelectedTestId('');
+      });
       return;
     }
     let mounted = true;
@@ -218,10 +261,62 @@ function CropAdvisory() {
       if (activeReport?.id === id) {
         setActiveReport(null);
       }
-      toast.success('Advisory report deleted');
+      toast.success(t('adv_deleted'));
     } catch {
-      toast.error('Failed to delete advisory report');
+      toast.error(t('adv_delete_failed'));
     }
+  };
+
+  const getLocalizedStatus = (status) => {
+    const map = {
+      Healthy: 'healthy',
+      Moderate: 'moderate',
+      'Needs Attention': 'needs_attention',
+      Critical: 'critical',
+      Poor: 'poor',
+    };
+    return map[status] ? t(map[status]) : status;
+  };
+
+  const getLocalizedSuitability = (tier) => {
+    const map = {
+      High: 'suitability_badge_high',
+      Moderate: 'suitability_badge_moderate',
+      Low: 'suitability_badge_low',
+    };
+    return map[tier] ? t(map[tier]) : tier;
+  };
+
+  const getLocalizedSelectDisplay = (val) => {
+    const map = {
+      Kharif: 'season_kharif',
+      Rabi: 'season_rabi',
+      Summer: 'season_summer',
+      Yes: 'irrigation_yes',
+      Limited: 'irrigation_limited',
+      No: 'irrigation_no',
+      'Not specified': 'not_specified',
+    };
+    return map[val] ? t(map[val]) : val || t('not_specified');
+  };
+
+  const getLocalizedParamLabel = (key) => {
+    const map = {
+      nitrogen: 'nitrogen',
+      phosphorus: 'phosphorus',
+      potassium: 'potassium',
+      ph: 'ph_level',
+      organic_matter: 'organic_matter',
+      moisture: 'moisture',
+    };
+    return map[key] ? t(map[key]) : key.replace('_', ' ');
+  };
+
+  const getLocalizedSoilName = (soilType) => {
+    if (!soilType) return t('not_provided_label');
+    const key = soilType.toLowerCase();
+    const translated = t(key);
+    return translated !== key ? translated : soilType.replace('_', ' ');
   };
 
   const getStatusClass = (status) => {
@@ -252,6 +347,11 @@ function CropAdvisory() {
 
   return (
     <div className="page-container">
+      {offlineNotice && (
+        <div className="pwa-offline-banner" role="status">
+          {t('pwa_offline_cached_notice')}
+        </div>
+      )}
       <div className="page-header">
         <div className="page-title-group">
           <Sprout size={26} className="title-icon" />
@@ -321,7 +421,7 @@ function CropAdvisory() {
                 onChange={(e) => setSelectedImageId(e.target.value)}
                 disabled={!selectedFarmId}
               >
-                <option value="">-- None / Skip Image --</option>
+                <option value="">-- {t('adv_skip_image')} --</option>
                 {farmImages.map((img) => (
                   <option key={img.id} value={img.id}>
                     #{img.id} {img.original_filename}
@@ -368,7 +468,7 @@ function CropAdvisory() {
                   onChange={(e) => setSelectedTestId(e.target.value)}
                   disabled={!selectedFarmId}
                 >
-                  <option value="">-- None / Skip Soil Test --</option>
+                  <option value="">-- {t('adv_skip_test')} --</option>
                   {farmTests.map((st) => (
                     <option key={st.id} value={st.id}>
                       Test #{st.id} ({new Date(st.tested_at).toLocaleDateString()}) — N:{st.nitrogen} P:{st.phosphorus} K:{st.potassium} pH:{st.ph}
@@ -383,7 +483,7 @@ function CropAdvisory() {
                     min="0"
                     max="500"
                     className="form-control"
-                    placeholder="N (mg/kg)*"
+                    placeholder={t('ph_n_req')}
                     value={newTest.nitrogen}
                     onChange={(e) => setNewTest({ ...newTest, nitrogen: e.target.value })}
                   />
@@ -393,7 +493,7 @@ function CropAdvisory() {
                     min="0"
                     max="500"
                     className="form-control"
-                    placeholder="P (mg/kg)*"
+                    placeholder={t('ph_p_req')}
                     value={newTest.phosphorus}
                     onChange={(e) => setNewTest({ ...newTest, phosphorus: e.target.value })}
                   />
@@ -403,7 +503,7 @@ function CropAdvisory() {
                     min="0"
                     max="500"
                     className="form-control"
-                    placeholder="K (mg/kg)*"
+                    placeholder={t('ph_k_req')}
                     value={newTest.potassium}
                     onChange={(e) => setNewTest({ ...newTest, potassium: e.target.value })}
                   />
@@ -413,7 +513,7 @@ function CropAdvisory() {
                     min="0"
                     max="14"
                     className="form-control"
-                    placeholder="pH*"
+                    placeholder={t('ph_ph_req')}
                     value={newTest.ph}
                     onChange={(e) => setNewTest({ ...newTest, ph: e.target.value })}
                   />
@@ -423,7 +523,7 @@ function CropAdvisory() {
                     min="0"
                     max="100"
                     className="form-control"
-                    placeholder="OM (%)"
+                    placeholder={t('ph_om_opt')}
                     value={newTest.organic_matter}
                     onChange={(e) => setNewTest({ ...newTest, organic_matter: e.target.value })}
                   />
@@ -433,7 +533,7 @@ function CropAdvisory() {
                     min="0"
                     max="100"
                     className="form-control"
-                    placeholder="Moisture (%)"
+                    placeholder={t('ph_moist_opt')}
                     value={newTest.moisture}
                     onChange={(e) => setNewTest({ ...newTest, moisture: e.target.value })}
                   />
@@ -483,9 +583,36 @@ function CropAdvisory() {
                 {rpt.soil_overview?.farm_name} • {new Date(activeReport.created_at).toLocaleString()}
               </small>
             </div>
-            <span className={`status-badge ${getStatusClass(activeReport.overall_status)}`}>
-              {activeReport.overall_status}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <SpeakAdvisoryButton
+                text={[
+                  `${rpt.soil_overview?.farm_name || ''}.`,
+                  rpt.combined_assessment?.summary || '',
+                  ...(rpt.soil_improvement_plan || []).slice(0, 3).map((p) => `${p.problem}: ${p.what_to_do}`),
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              />
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={async () => {
+                  try {
+                    await downloadAuthenticatedPdf(
+                      `/api/advisory/${activeReport.id}/pdf`,
+                      `agrinex-advisory-${activeReport.id}.pdf`
+                    );
+                  } catch {
+                    toast.error(t('pdf_download_error'));
+                  }
+                }}
+              >
+                <Download size={15} /> {t('pdf_download_btn')}
+              </button>
+              <span className={`status-badge ${getStatusClass(activeReport.overall_status)}`}>
+                {getLocalizedStatus(activeReport.overall_status)}
+              </span>
+            </div>
           </div>
 
           {/* Section A & B: 1. Soil Health Status & 2. Main Soil Issue */}
@@ -498,7 +625,7 @@ function CropAdvisory() {
                 ) : (
                   <AlertTriangle size={20} color="#b45309" />
                 )}
-                <h3 style={{ margin: 0 }}>{activeReport.overall_status}</h3>
+                <h3 style={{ margin: 0 }}>{getLocalizedStatus(activeReport.overall_status)}</h3>
               </div>
               <p style={{ margin: 0, fontSize: '0.9rem', color: '#334155' }}>
                 {rpt.combined_assessment?.summary}
@@ -552,13 +679,13 @@ function CropAdvisory() {
                       <Sprout size={16} color="#15803d" /> {crop.crop_name}
                     </h4>
                     <span style={{ fontSize: 12, fontWeight: 600, padding: '3px 8px', borderRadius: 999, ...getSuitabilityBadgeStyle(crop.suitability) }}>
-                      {crop.suitability}
+                      {getLocalizedSuitability(crop.suitability)}
                     </span>
                   </div>
                   <p style={{ fontSize: 13, margin: '8px 0', color: '#1e293b' }}>{crop.why_suitable}</p>
                   <div style={{ fontSize: 12, color: '#475569' }}>
                     {rpt.soil_overview?.season && rpt.soil_overview.season !== 'Not specified' && (
-                      <span><strong>{t('season_label')}:</strong> {rpt.soil_overview.season} • </span>
+                      <span><strong>{t('season_label')}:</strong> {getLocalizedSelectDisplay(rpt.soil_overview.season)} • </span>
                     )}
                     <span>{crop.nutrient_requirements}</span>
                   </div>
@@ -566,6 +693,28 @@ function CropAdvisory() {
               ))}
             </div>
           </section>
+
+          {/* Quantitative Fertilizer Dosage & Stage-wise Application Schedule */}
+          <FertilizerSchedulePanel
+            initialSchedule={rpt.fertilizer_schedule}
+            soilTestId={activeReport.soil_test_id || null}
+            farmId={activeReport.farm_id || null}
+            defaultAreaAcres={rpt.soil_overview?.area_acres}
+            defaultCrop={rpt.recommended_crops?.crops?.[0]?.crop_name}
+            soilType={rpt.soil_overview?.ai_predicted_soil_type}
+            irrigationAvailable={activeReport.irrigation_available}
+            soilTest={
+              activeReport.soil_test_id
+                ? null
+                : {
+                    nitrogen: rpt.soil_test_interpretation?.parameters?.nitrogen?.value,
+                    phosphorus: rpt.soil_test_interpretation?.parameters?.phosphorus?.value,
+                    potassium: rpt.soil_test_interpretation?.parameters?.potassium?.value,
+                    ph: rpt.soil_test_interpretation?.parameters?.ph?.value,
+                    organic_matter: rpt.soil_test_interpretation?.parameters?.organic_matter?.value,
+                  }
+            }
+          />
 
           {/* AI Model Insights: Hybrid Fusion + Grad-CAM + SHAP */}
           <div style={{ marginBottom: 20 }}>
@@ -623,9 +772,9 @@ function CropAdvisory() {
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, background: '#f8fafc', padding: 14, borderRadius: 10 }}>
                     <div><strong>{t('farm_name')}:</strong> {rpt.soil_overview?.farm_name}</div>
                     <div><strong>{t('location')}:</strong> {rpt.soil_overview?.location || t('not_specified')}</div>
-                    <div><strong>AI Soil Class:</strong> {rpt.soil_overview?.ai_predicted_soil_type || 'N/A'} {rpt.soil_overview?.ai_confidence ? `(${rpt.soil_overview.ai_confidence}%)` : ''}</div>
-                    <div><strong>{t('season_label')}:</strong> {rpt.soil_overview?.season}</div>
-                    <div><strong>{t('irrigation_label')}:</strong> {rpt.soil_overview?.irrigation_available}</div>
+                    <div><strong>{t('adv_ai_soil_class')}:</strong> {getLocalizedSoilName(rpt.soil_overview?.ai_predicted_soil_type)} {rpt.soil_overview?.ai_confidence ? `(${rpt.soil_overview.ai_confidence}%)` : ''}</div>
+                    <div><strong>{t('season_label')}:</strong> {getLocalizedSelectDisplay(rpt.soil_overview?.season)}</div>
+                    <div><strong>{t('irrigation_label')}:</strong> {getLocalizedSelectDisplay(rpt.soil_overview?.irrigation_available)}</div>
                   </div>
                 </section>
 
@@ -636,17 +785,17 @@ function CropAdvisory() {
                       <table className="data-table">
                         <thead>
                           <tr>
-                            <th>Parameter</th>
-                            <th>Measured</th>
-                            <th>Status</th>
-                            <th>Interpretation</th>
+                            <th>{t('adv_col_parameter')}</th>
+                            <th>{t('adv_col_measured')}</th>
+                            <th>{t('status')}</th>
+                            <th>{t('adv_col_interpretation')}</th>
                           </tr>
                         </thead>
                         <tbody>
                           {Object.entries(rpt.soil_test_interpretation.parameters || {}).map(([key, info]) => (
                             <tr key={key}>
-                              <td style={{ textTransform: 'capitalize', fontWeight: 600 }}>{key.replace('_', ' ')}</td>
-                              <td>{info.value !== null && info.value !== undefined ? `${info.value} ${info.unit}` : 'Not provided'}</td>
+                              <td style={{ fontWeight: 600 }}>{getLocalizedParamLabel(key)}</td>
+                              <td>{info.value !== null && info.value !== undefined ? `${info.value} ${info.unit}` : t('not_provided_label')}</td>
                               <td>{info.status}</td>
                               <td>{info.note}</td>
                             </tr>
@@ -673,18 +822,18 @@ function CropAdvisory() {
                       )}
                     </div>
                   ) : (
-                    <p style={{ color: '#64748b' }}>No soil test readings provided.</p>
+                    <p style={{ color: '#64748b' }}>{t('adv_no_test_provided')}</p>
                   )}
                 </section>
 
                 <section style={{ marginBottom: 20 }}>
                   <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_image_observations')}</h3>
                   <div style={{ padding: 14, border: '1px solid #e2e8f0', borderRadius: 10 }}>
-                    <p><strong>Colour & Appearance:</strong> {rpt.image_observations?.colour_appearance}</p>
-                    <p><strong>Surface Texture:</strong> {rpt.image_observations?.surface_texture}</p>
-                    <p><strong>Moisture Visual Cue:</strong> {rpt.image_observations?.moisture_visual_cue}</p>
-                    <p><strong>Crusting / Compaction Cue:</strong> {rpt.image_observations?.crusting_compaction_cue}</p>
-                    <p><strong>Debris / Stones Cue:</strong> {rpt.image_observations?.debris_stones_cue}</p>
+                    <p><strong>{t('adv_obs_colour')}:</strong> {rpt.image_observations?.colour_appearance}</p>
+                    <p><strong>{t('adv_obs_texture')}:</strong> {rpt.image_observations?.surface_texture}</p>
+                    <p><strong>{t('adv_obs_moisture')}:</strong> {rpt.image_observations?.moisture_visual_cue}</p>
+                    <p><strong>{t('adv_obs_crusting')}:</strong> {rpt.image_observations?.crusting_compaction_cue}</p>
+                    <p><strong>{t('adv_obs_debris')}:</strong> {rpt.image_observations?.debris_stones_cue}</p>
                     <p style={{ fontSize: 12, color: '#64748b', marginTop: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
                       <Info size={14} /> {rpt.image_observations?.limitation_note}
                     </p>
@@ -723,7 +872,7 @@ function CropAdvisory() {
                 <section>
                   <h3 style={{ color: '#166534', marginBottom: 10 }}>{t('sec_additional_info')}</h3>
                   {(rpt.additional_info_needed || []).length === 0 ? (
-                    <p style={{ color: '#166534' }}>All key soil, location, and crop context inputs were provided.</p>
+                    <p style={{ color: '#166534' }}>{t('adv_all_inputs_provided')}</p>
                   ) : (
                     <ul style={{ margin: 0, paddingLeft: 18, color: '#475569' }}>
                       {rpt.additional_info_needed.map((u, idx) => (
@@ -767,16 +916,16 @@ function CropAdvisory() {
                 }}
               >
                 <div>
-                  <strong>Advisory #{adv.id} — {adv.farm_name || `Farm #${adv.farm_id}`}</strong>
+                  <strong>{t('advisory_item_prefix')} #{adv.id} — {adv.farm_name || `${t('farm_item_prefix')} #${adv.farm_id}`}</strong>
                   <div style={{ fontSize: 12, color: '#64748b', display: 'flex', alignItems: 'center', gap: 6 }}>
                     <Clock size={12} /> {new Date(adv.created_at).toLocaleString()}
                     {adv.report_data?.soil_overview?.ai_predicted_soil_type && (
-                      <span>• {adv.report_data.soil_overview.ai_predicted_soil_type}</span>
+                      <span>• {getLocalizedSoilName(adv.report_data.soil_overview.ai_predicted_soil_type)}</span>
                     )}
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span className={`status-badge ${getStatusClass(adv.overall_status)}`}>{adv.overall_status}</span>
+                  <span className={`status-badge ${getStatusClass(adv.overall_status)}`}>{getLocalizedStatus(adv.overall_status)}</span>
                   <button
                     type="button"
                     className="delete-icon-btn"

@@ -1,0 +1,96 @@
+name: AgriNex CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  frontend-checks:
+    name: Frontend Lint, Build & i18n Parity
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Build Vite production bundle
+        run: npm run build
+
+      - name: Verify 4-language translation key parity
+        run: |
+          python3 -c "
+          import json
+          langs = {l: json.load(open(f'src/i18n/{l}.json')) for l in ('en', 'gu', 'hi', 'kn')}
+          base = set(langs['en'])
+          for l, data in langs.items():
+              assert set(data) == base, f'Key mismatch in {l}'
+          print(f'Verified {len(base)} keys across en/gu/hi/kn')
+          "
+
+  backend-tests:
+    name: Backend Pytest Suite
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: soil_health_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Run unit and integration test suites
+        env:
+          ENVIRONMENT: testing
+          DATABASE_URL: postgresql://ci_user:ci_password@localhost:5432/soil_health_db
+          JWT_SECRET: ci-only-ephemeral-test-secret-minimum-32-bytes-long
+          STORAGE_BACKEND: local
+          ALLOWED_ORIGINS: http://localhost:5173
+        run: |
+          PYTHONPATH=backend pytest \
+            backend/test_phase1_security_i18n.py \
+            backend/test_phase2_features.py \
+            backend/test_hybrid_fusion_explainability.py \
+            backend/test_nutrient_deficiency_gb.py \
+            backend/test_image_workflow.py \
+            backend/test_reports_workflow.py \
+            backend/test_advisory_workflow.py \
+            backend/test_ml_integration.py \
+            backend/test_preprocessing_and_dataset.py \
+            backend/test_interactive_preprocessing.py \
+            -v --tb=short

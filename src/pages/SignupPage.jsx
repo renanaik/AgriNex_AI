@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Leaf, Lock, Mail, User, Phone, Globe, Eye, EyeOff, ArrowRight, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { Leaf, Lock, Mail, User, Phone, Globe, ArrowRight, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useAuth } from '../context/AuthContext';
-import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/useAuth';
+import { useLanguage } from '../context/useLanguage';
 
 function SignupPage() {
   const [formData, setFormData] = useState({
@@ -75,7 +75,7 @@ function SignupPage() {
             value={language}
             onChange={(e) => switchLanguage(e.target.value)}
             className="auth-lang-select"
-            aria-label="Language"
+            aria-label={t('aria_select_language')}
           >
             <option value="en">English</option>
             <option value="gu">ગુજરાતી</option>
@@ -91,31 +91,23 @@ function SignupPage() {
           <div className="banner-content">
             <div className="banner-pill">
               <ShieldCheck size={16} />
-              <span>{language === 'gu' ? 'નવું ખેડૂત ખાતું' : 'Farmer Registration'}</span>
+              <span>{t('auth_reg_badge')}</span>
             </div>
-            <h2>
-              {language === 'gu'
-                ? 'આધુનિક કૃષિ માટે ડિજિટલ જમીન આરોગ્ય ડેશબોર્ડ'
-                : 'Empowering Farmers with Soil Intelligence'}
-            </h2>
-            <p className="banner-subtext">
-              {language === 'gu'
-                ? 'તમારી જમીનનું પૃથ્થકરણ સાચવો, ખાતરની યોગ્ય માત્રા જાણો અને ઉત્પાદનમાં વધારો કરો.'
-                : 'Join thousands of growers leveraging scientific soil metrics, OpenCV image diagnosis, and targeted fertilizer dosage recommendations.'}
-            </p>
+            <h2>{t('auth_reg_title')}</h2>
+            <p className="banner-subtext">{t('auth_reg_desc')}</p>
 
             <div className="banner-feature-list">
               <div className="feature-item">
                 <CheckCircle2 size={18} className="feat-check" />
-                <span>{language === 'gu' ? 'તમામ ખેતરો અને સેમ્પલની હિસ્ટ્રી' : 'Complete Multi-Field Soil Test History'}</span>
+                <span>{t('auth_feat_history')}</span>
               </div>
               <div className="feature-item">
                 <CheckCircle2 size={18} className="feat-check" />
-                <span>{language === 'gu' ? 'ઓટોમેટિક હેલ્થ સ્ટેટસ અને રિપોર્ટ' : 'Automated Soil Health Score & Reports'}</span>
+                <span>{t('auth_feat_score')}</span>
               </div>
               <div className="feature-item">
                 <CheckCircle2 size={18} className="feat-check" />
-                <span>{language === 'gu' ? 'ગુજરાતી અને અંગ્રેજીમાં ઉપલબ્ધ' : 'Fully Available in Gujarati & English'}</span>
+                <span>{t('auth_feat_multilang')}</span>
               </div>
             </div>
           </div>
@@ -125,11 +117,7 @@ function SignupPage() {
         <div className="auth-form-container">
           <div className="auth-form-header">
             <h3>{t('create_account')}</h3>
-            <p className="auth-form-subtext">
-              {language === 'gu'
-                ? 'તમારી વિગતો દાખલ કરીને સરળતાથી એકાઉન્ટ બનાવો'
-                : 'Create your individual account to manage your farms'}
-            </p>
+            <p className="auth-form-subtext">{t('auth_signup_sub')}</p>
           </div>
 
           <form onSubmit={handleSubmit} className="auth-inner-form" noValidate>
@@ -144,7 +132,7 @@ function SignupPage() {
                   required
                   value={formData.full_name}
                   onChange={handleChange}
-                  placeholder="e.g. Ramesh Patel"
+                  placeholder={t('placeholder_full_name')}
                   className="auth-input-field"
                   disabled={loading}
                 />
@@ -200,7 +188,7 @@ function SignupPage() {
                     required
                     value={formData.password}
                     onChange={handleChange}
-                    placeholder="Min 6 characters"
+                    placeholder={t('placeholder_min_password')}
                     className="auth-input-field"
                     disabled={loading}
                   />
@@ -218,7 +206,7 @@ function SignupPage() {
                     required
                     value={formData.confirm_password}
                     onChange={handleChange}
-                    placeholder="Re-enter password"
+                    placeholder={t('placeholder_reenter_password')}
                     className="auth-input-field"
                     disabled={loading}
                   />
@@ -233,7 +221,7 @@ function SignupPage() {
                   checked={showPassword}
                   onChange={(e) => setShowPassword(e.target.checked)}
                 />
-                <span>Show passwords</span>
+                <span>{t('show_passwords')}</span>
               </label>
             </div>
 

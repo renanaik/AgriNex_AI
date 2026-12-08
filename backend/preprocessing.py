@@ -12,13 +12,14 @@ Refined Defaults (grounded in Preprocessing Investigation Report):
 - Feature-preserving augmentation is strictly training-only (`is_training=True`).
 """
 
+import io
 import logging
 from dataclasses import dataclass
 from typing import Tuple, Dict, Any, Optional
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 logger = logging.getLogger(__name__)
 
@@ -356,3 +357,46 @@ def apply_interactive_preprocessing(
         img, _ = remove_background_grabcut(img)
 
     return img
+
+
+def normalize_and_resize_upload(
+    content: bytes,
+    max_dim: int = 1600,
+) -> Tuple[bytes, Image.Image, str]:
+    """
+    Validate EXIF orientation, color mode, and maximum dimensions for uploaded images.
+    - Preserves exact original bytes when already upright, <= max_dim, and standard mode
+      (RGB / RGBA / L) so clean small uploads remain untouched.
+    - Resizes oversized uploads cleanly (LANCZOS) and converts non-standard color modes
+      (e.g., CMYK, palette) or EXIF-rotated photos before saving.
+    """
+    with Image.open(io.BytesIO(content)) as img:
+        img_format = (img.format or "JPEG").upper()
+        exif = img.getexif() if hasattr(img, "getexif") else None
+        orientation = exif.get(274) if exif else None  # 274 = Orientation tag
+        needs_transpose = orientation not in (None, 1)
+        needs_mode_fix = img.mode not in ("RGB", "L", "RGBA") or (
+            img_format == "JPEG" and img.mode != "RGB"
+        )
+        needs_resize = max(img.width, img.height) > max_dim
+
+        transposed = ImageOps.exif_transpose(img) if needs_transpose else img
+        normalized = transposed.convert("RGB") if needs_mode_fix or transposed.mode == "P" else transposed.copy()
+
+        if needs_resize:
+            normalized.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+
+        if not (needs_transpose or needs_mode_fix or needs_resize):
+            return content, normalized, img_format
+
+        if img_format == "JPEG" and normalized.mode != "RGB":
+            normalized = normalized.convert("RGB")
+
+        out_buf = io.BytesIO()
+        save_kwargs: Dict[str, Any] = {}
+        if img_format == "JPEG":
+            save_kwargs = {"quality": 92, "optimize": True}
+        elif img_format == "WEBP":
+            save_kwargs = {"quality": 90}
+        normalized.save(out_buf, format=img_format, **save_kwargs)
+        return out_buf.getvalue(), normalized, img_format

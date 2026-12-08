@@ -1,31 +1,30 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
-
-const AuthContext = createContext(null);
+import { AuthContext } from './useAuth';
+import { clearAllOfflineUserCaches } from '../utils/offlineCache';
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(localStorage.getItem('token'));
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => Boolean(localStorage.getItem('token')));
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (token) {
-      api.get('/api/auth/me')
-        .then(res => {
-          setUser(res.data);
-          setLoading(false);
-        })
-        .catch(() => {
-          localStorage.removeItem('token');
-          setToken(null);
-          setUser(null);
-          setLoading(false);
-        });
-    } else {
-      setLoading(false);
+    if (!token) {
+      return;
     }
+    api.get('/api/auth/me')
+      .then(res => {
+        setUser(res.data);
+        setLoading(false);
+      })
+      .catch(() => {
+        localStorage.removeItem('token');
+        setToken(null);
+        setUser(null);
+        setLoading(false);
+      });
   }, [token]);
 
   const login = async (email, password) => {
@@ -46,6 +45,7 @@ export function AuthProvider({ children }) {
 
   const logout = () => {
     localStorage.removeItem('token');
+    clearAllOfflineUserCaches();
     setToken(null);
     setUser(null);
     navigate('/login');
@@ -62,10 +62,4 @@ export function AuthProvider({ children }) {
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  const context = useContext(AuthContext);
-  if (!context) throw new Error('useAuth must be used within AuthProvider');
-  return context;
 }

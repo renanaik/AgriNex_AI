@@ -1,4 +1,3 @@
-import React from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -8,7 +7,7 @@ import {
   Sprout,
   RefreshCw,
 } from 'lucide-react';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage } from '../context/useLanguage';
 
 const CATEGORY_META = {
   'No major nutrient deficiency': {

@@ -1,0 +1,15 @@
+node_modules
+dist
+.git
+.github
+.pytest_cache
+__pycache__
+*.pyc
+backend/venv
+backend/.env
+.env
+.env.production
+backend/uploads
+backend/processed
+backend/dataset
+backend/test_dataset

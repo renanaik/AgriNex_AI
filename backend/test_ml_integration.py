@@ -8,7 +8,29 @@ from fastapi.testclient import TestClient
 
 from main import app
 from auth import create_access_token
+from database import SessionLocal
+from models import User
 from soil_classifier import classifier_service
+
+
+def _auth_headers():
+    db = SessionLocal()
+    try:
+        user = db.query(User).first()
+        if user is None:
+            user = User(
+                full_name="ML Test Farmer",
+                email=f"ml_test_{uuid.uuid4().hex[:6]}@agrinex.org",
+                password_hash="mock_hash",
+                language_preference="en",
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+        token = create_access_token({"sub": str(user.id), "email": user.email})
+        return {"Authorization": f"Bearer {token}"}
+    finally:
+        db.close()
 
 EXPECTED_CLASSES = [
     "Alluvial_Soil",
@@ -42,6 +64,24 @@ def test_soil_classifier_service_loaded():
     print(" -> Confirmed: Model is loaded and all 7 classes verified.")
 
 
+def test_classify_requires_auth():
+    """Verify /api/soil/classify-image rejects unauthenticated and invalid-token requests."""
+    client = TestClient(app)
+    jpeg_bytes = generate_test_image("JPEG")
+    res_missing = client.post(
+        "/api/soil/classify-image",
+        files={"file": ("soil_sample.jpg", jpeg_bytes, "image/jpeg")},
+    )
+    assert res_missing.status_code in (401, 422)
+
+    res_bad = client.post(
+        "/api/soil/classify-image",
+        headers={"Authorization": "Bearer invalid_jwt"},
+        files={"file": ("soil_sample.jpg", jpeg_bytes, "image/jpeg")},
+    )
+    assert res_bad.status_code == 401
+
+
 def test_classify_valid_jpeg():
     """Test classification endpoint with a valid JPEG image."""
     print("\n[2] Testing POST /api/soil/classify-image with Valid JPEG...")
@@ -50,6 +90,7 @@ def test_classify_valid_jpeg():
 
     res = client.post(
         "/api/soil/classify-image",
+        headers=_auth_headers(),
         files={"file": ("soil_sample.jpg", jpeg_bytes, "image/jpeg")},
     )
     assert res.status_code == 200, f"Expected 200, got {res.status_code}: {res.text}"
@@ -82,6 +123,7 @@ def test_classify_valid_png():
 
     res = client.post(
         "/api/soil/classify-image",
+        headers=_auth_headers(),
         files={"file": ("red_soil.png", png_bytes, "image/png")},
     )
     assert res.status_code == 200
@@ -116,6 +158,7 @@ def test_classify_invalid_inputs():
     # 5a. Empty file
     res_empty = client.post(
         "/api/soil/classify-image",
+        headers=_auth_headers(),
         files={"file": ("empty.jpg", b"", "image/jpeg")},
     )
     assert res_empty.status_code == 422
@@ -124,6 +167,7 @@ def test_classify_invalid_inputs():
     # 5b. Non-image text disguised as jpg
     res_text = client.post(
         "/api/soil/classify-image",
+        headers=_auth_headers(),
         files={"file": ("fake.jpg", b"hello I am a text file", "image/jpeg")},
     )
     assert res_text.status_code == 422
@@ -133,6 +177,7 @@ def test_classify_invalid_inputs():
     corrupted = generate_test_image("JPEG")[:40]
     res_corrupt = client.post(
         "/api/soil/classify-image",
+        headers=_auth_headers(),
         files={"file": ("corrupt.jpg", corrupted, "image/jpeg")},
     )
     assert res_corrupt.status_code == 422
@@ -141,6 +186,7 @@ def test_classify_invalid_inputs():
     # 5d. Disallowed file extension (e.g., .pdf)
     res_ext = client.post(
         "/api/soil/classify-image",
+        headers=_auth_headers(),
         files={"file": ("report.pdf", b"%PDF-1.4...", "application/pdf")},
     )
     assert res_ext.status_code == 422

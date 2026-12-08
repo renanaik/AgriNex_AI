@@ -4,15 +4,18 @@ import time
 import uuid
 import logging
 from typing import Optional, Dict, Any
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException, status, Header, Depends
+from fastapi import APIRouter, UploadFile, File, Form, Header, HTTPException, status, Depends
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 
 from database import get_db
 from models import User, SoilImage, Farm, SoilTest, SoilAnalysis
-from auth import decode_access_token
+from dependencies import get_current_user
 from soil_classifier import classifier_service, SOIL_INFO, DISCLAIMER_TEXT, MODEL_NAME, MODEL_VERSION
-from config import SOIL_IMAGES_DIR
+from config import MAX_UPLOAD_IMAGE_DIM
+from preprocessing import normalize_and_resize_upload
+from i18n_ai import localize_soil_analysis
+import storage_service
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +25,8 @@ router = APIRouter(prefix="/api/soil", tags=["Soil Classification"])
 class SoilInfoSchema(BaseModel):
     name_en: str
     name_gu: str
+    name_hi: Optional[str] = None
+    name_kn: Optional[str] = None
     description: str
     typical_crops: str
     characteristics: str
@@ -37,27 +42,6 @@ class SoilClassificationResponse(BaseModel):
     analysis_id: Optional[int] = None
     soil_image_id: Optional[int] = None
     farm_id: Optional[int] = None
-
-
-def get_optional_user(
-    authorization: Optional[str] = Header(None),
-    db: Session = Depends(get_db),
-) -> Optional[User]:
-    """Extract authenticated user if Authorization header is provided; otherwise return None."""
-    if not authorization or not authorization.startswith("Bearer "):
-        return None
-    token = authorization[len("Bearer "):]
-    payload = decode_access_token(token)
-    if not payload:
-        return None
-    user_id_str = payload.get("sub")
-    if not user_id_str:
-        return None
-    try:
-        user_id = int(user_id_str)
-        return db.query(User).filter(User.id == user_id).first()
-    except Exception:
-        return None
 
 
 @router.post(
@@ -77,7 +61,8 @@ async def classify_soil_image(
     soil_image_id: Optional[int] = Form(None),
     farm_id: Optional[int] = Form(None),
     soil_test_id: Optional[int] = Form(None),
-    current_user: Optional[User] = Depends(get_optional_user),
+    x_language: Optional[str] = Header(None),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
@@ -111,14 +96,15 @@ async def classify_soil_image(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Stored soil image not found or not owned by you.",
             )
-        if not target_image.file_path or not os.path.isfile(target_image.file_path):
+        if not storage_service.exists(target_image.file_path):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Image file not found on disk.",
+                detail="Image file not found.",
             )
         try:
-            with open(target_image.file_path, "rb") as f:
-                content = f.read()
+            content = storage_service.read_bytes(target_image.file_path)
+            if not content:
+                raise FileNotFoundError("Image bytes empty or unavailable.")
             pil_image = classifier_service.validate_image_bytes(content, filename=target_image.original_filename)
         except Exception as e:
             raise HTTPException(
@@ -192,52 +178,66 @@ async def classify_soil_image(
                 detail="Farm not found or not owned by you.",
             )
 
-        dest_dir = os.path.join(SOIL_IMAGES_DIR, f"farm_{farm_id}")
-        os.makedirs(dest_dir, exist_ok=True)
         ext = file.filename.rsplit(".", 1)[-1].lower() if "." in (file.filename or "") else "jpg"
         stored_filename = f"soil_{uuid.uuid4().hex[:12]}_{int(time.time())}.{ext}"
-        file_path = os.path.join(dest_dir, stored_filename)
+        stored_content, _, _ = normalize_and_resize_upload(content, max_dim=MAX_UPLOAD_IMAGE_DIM)
 
-        with open(file_path, "wb") as f:
-            f.write(content)
+        try:
+            file_path = storage_service.save_image_bytes(
+                stored_content,
+                category="soil_images",
+                relative_subpath=f"farm_{farm_id}/{stored_filename}",
+                content_type=file.content_type or "image/jpeg",
+            )
+        except (storage_service.StorageConfigError, storage_service.StorageError) as st_err:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(st_err),
+            )
 
-        new_image = SoilImage(
-            user_id=current_user.id,
-            farm_id=farm_id,
-            soil_test_id=soil_test_id,
-            original_filename=file.filename or "unknown",
-            stored_filename=stored_filename,
-            file_path=file_path,
-            file_size=len(content),
-            mime_type=file.content_type or "image/jpeg",
-        )
-        db.add(new_image)
-        db.flush()
+        try:
+            new_image = SoilImage(
+                user_id=current_user.id,
+                farm_id=farm_id,
+                soil_test_id=soil_test_id,
+                original_filename=file.filename or "unknown",
+                stored_filename=stored_filename,
+                file_path=file_path,
+                file_size=len(stored_content),
+                mime_type=file.content_type or "image/jpeg",
+            )
+            db.add(new_image)
+            db.flush()
 
-        analysis = SoilAnalysis(
-            soil_image_id=new_image.id,
-            user_id=current_user.id,
-            farm_id=farm_id,
-            predicted_soil_type=result["predicted_soil"],
-            confidence=result["confidence"],
-            probabilities=result["probabilities"],
-            model_name=MODEL_NAME,
-            model_version=MODEL_VERSION,
-            analysis_status="completed",
-        )
-        db.add(analysis)
-        db.commit()
-        db.refresh(analysis)
-        analysis_id = analysis.id
-        saved_soil_image_id = new_image.id
+            analysis = SoilAnalysis(
+                soil_image_id=new_image.id,
+                user_id=current_user.id,
+                farm_id=farm_id,
+                predicted_soil_type=result["predicted_soil"],
+                confidence=result["confidence"],
+                probabilities=result["probabilities"],
+                model_name=MODEL_NAME,
+                model_version=MODEL_VERSION,
+                analysis_status="completed",
+            )
+            db.add(analysis)
+            db.commit()
+            db.refresh(analysis)
+            analysis_id = analysis.id
+            saved_soil_image_id = new_image.id
+        except Exception:
+            db.rollback()
+            storage_service.delete(file_path)
+            raise
 
+    loc_res = localize_soil_analysis(result, x_language or (current_user.language_preference if current_user else None))
     return SoilClassificationResponse(
-        predicted_soil=result["predicted_soil"],
-        predicted_soil_name=result["predicted_soil_name"],
-        confidence=result["confidence"],
-        probabilities=result["probabilities"],
-        soil_info=SoilInfoSchema(**result["soil_info"]) if result.get("soil_info") else None,
-        disclaimer=result["disclaimer"],
+        predicted_soil=loc_res["predicted_soil"],
+        predicted_soil_name=loc_res["predicted_soil_name"],
+        confidence=loc_res["confidence"],
+        probabilities=loc_res["probabilities"],
+        soil_info=SoilInfoSchema(**loc_res["soil_info"]) if loc_res.get("soil_info") else None,
+        disclaimer=loc_res["disclaimer"],
         analysis_id=analysis_id,
         soil_image_id=saved_soil_image_id,
         farm_id=final_farm_id,

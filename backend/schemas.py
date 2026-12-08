@@ -197,8 +197,11 @@ class SoilImageResponse(BaseModel):
     soil_test_id: Optional[int] = None
     original_filename: str
     stored_filename: str
-    file_path: str
+    file_path: Optional[str] = None
     processed_path: Optional[str] = None
+    file_url: Optional[str] = None
+    processed_url: Optional[str] = None
+    storage_backend: Optional[str] = "local"
     file_size: int
     mime_type: str
     uploaded_at: datetime
@@ -228,6 +231,7 @@ class FarmHistoryResponse(BaseModel):
     soil_tests: List[SoilTestResponse]
     analyses: List[SoilAnalysisResponse]
     timeline: List[FarmHistoryItem]
+    degradation_analysis: Optional[Dict[str, Any]] = None
 
 
 # ── Dashboard Schemas ─────────────────────────────────────────────────────────
@@ -260,6 +264,25 @@ class AdvisoryGenerateRequest(BaseModel):
     save_inline_soil_test: bool = True
     season: Optional[str] = None
     irrigation_available: Optional[str] = None
+
+
+class FertilizerPlanRequest(BaseModel):
+    farm_id: Optional[int] = None
+    soil_test_id: Optional[int] = None
+    crop_name: Optional[str] = None
+    area_acres: Optional[float] = Field(None, gt=0, le=50000)
+    soil_type: Optional[str] = None
+    irrigation_available: Optional[str] = None
+    nitrogen: Optional[float] = Field(None, ge=0, le=500)
+    phosphorus: Optional[float] = Field(None, ge=0, le=500)
+    potassium: Optional[float] = Field(None, ge=0, le=500)
+    ph: Optional[float] = Field(None, ge=0, le=14)
+    organic_matter: Optional[float] = Field(None, ge=0, le=100)
+
+
+class TtsSpeakRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=3000)
+    language: Optional[str] = None
 
 
 class SoilAdvisoryResponse(BaseModel):

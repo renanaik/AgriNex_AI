@@ -15,6 +15,7 @@ import numpy as np
 
 from soil_classifier import SOIL_INFO, MODEL_NAME, MODEL_VERSION
 from nutrient_classifier import nutrient_classifier_service
+from fertilizer_calculator import calculate_fertilizer_schedule
 
 ADVISORY_VERSION = "1.0.0-agronomic-rules"
 
@@ -951,6 +952,15 @@ def generate_combined_advisory(
     combined = synthesize_combined_assessment(visual, test_interp, farm, season, irrigation_available)
     crops = recommend_crops(visual, test_interp, farm, season, irrigation_available)
     improvement_plan = generate_improvement_plan(combined["problems"])
+    crop_list = crops.get("crops", []) if isinstance(crops, dict) else (crops or [])
+    top_crop_name = crop_list[0]["crop_name"] if crop_list else None
+    fertilizer_schedule = calculate_fertilizer_schedule(
+        soil_test=soil_test,
+        crop_name=top_crop_name,
+        area_acres=farm.get("area"),
+        soil_type=visual.get("predicted_soil_name") or farm.get("soil_type"),
+        irrigation_available=irrigation_available,
+    )
 
     soil_overview = {
         "farm_name": farm.get("farm_name"),
@@ -983,6 +993,7 @@ def generate_combined_advisory(
         "identified_problems": combined["problems"],
         "recommended_crops": crops,
         "soil_improvement_plan": improvement_plan,
+        "fertilizer_schedule": fertilizer_schedule,
         "additional_info_needed": combined["uncertainties_and_additional_tests"],
     }
 

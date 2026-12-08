@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   TestTube,
@@ -11,7 +11,7 @@ import {
   Info,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage } from '../context/useLanguage';
 import api from '../api/axios';
 import NutrientDeficiencyCard from '../components/NutrientDeficiencyCard';
 
@@ -83,7 +83,7 @@ function SoilTestForm() {
     } else {
       const n = parseFloat(formData.nitrogen);
       if (isNaN(n) || n < 0 || n > 500) {
-        newErrors.nitrogen = 'Nitrogen must be between 0 and 500 mg/kg';
+        newErrors.nitrogen = t('err_n_range');
       }
     }
 
@@ -93,7 +93,7 @@ function SoilTestForm() {
     } else {
       const p = parseFloat(formData.phosphorus);
       if (isNaN(p) || p < 0 || p > 500) {
-        newErrors.phosphorus = 'Phosphorus must be between 0 and 500 mg/kg';
+        newErrors.phosphorus = t('err_p_range');
       }
     }
 
@@ -103,7 +103,7 @@ function SoilTestForm() {
     } else {
       const k = parseFloat(formData.potassium);
       if (isNaN(k) || k < 0 || k > 500) {
-        newErrors.potassium = 'Potassium must be between 0 and 500 mg/kg';
+        newErrors.potassium = t('err_k_range');
       }
     }
 
@@ -113,7 +113,7 @@ function SoilTestForm() {
     } else {
       const ph = parseFloat(formData.ph);
       if (isNaN(ph) || ph < 0 || ph > 14) {
-        newErrors.ph = 'Soil pH must be between 0 and 14';
+        newErrors.ph = t('err_ph_range');
       }
     }
 
@@ -121,7 +121,7 @@ function SoilTestForm() {
     if (formData.organic_matter !== '') {
       const om = parseFloat(formData.organic_matter);
       if (isNaN(om) || om < 0 || om > 100) {
-        newErrors.organic_matter = 'Organic Matter must be between 0 and 100%';
+        newErrors.organic_matter = t('err_om_range');
       }
     }
 
@@ -129,7 +129,7 @@ function SoilTestForm() {
     if (formData.moisture !== '') {
       const m = parseFloat(formData.moisture);
       if (isNaN(m) || m < 0 || m > 100) {
-        newErrors.moisture = 'Moisture must be between 0 and 100%';
+        newErrors.moisture = t('err_moisture_range');
       }
     }
 
@@ -140,7 +140,7 @@ function SoilTestForm() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) {
-      toast.error('Please fix the errors in the form.');
+      toast.error(t('err_fix_form'));
       return;
     }
 
@@ -171,12 +171,12 @@ function SoilTestForm() {
   const validateForPrediction = () => {
     const newErrors = {};
     const fields = [
-      { key: 'nitrogen', min: 0, max: 500, msg: 'Nitrogen must be between 0 and 500 mg/kg' },
-      { key: 'phosphorus', min: 0, max: 500, msg: 'Phosphorus must be between 0 and 500 mg/kg' },
-      { key: 'potassium', min: 0, max: 500, msg: 'Potassium must be between 0 and 500 mg/kg' },
-      { key: 'ph', min: 0, max: 14, msg: 'Soil pH must be between 0 and 14' },
-      { key: 'organic_matter', min: 0, max: 100, msg: 'Organic Matter must be between 0 and 100%' },
-      { key: 'moisture', min: 0, max: 100, msg: 'Moisture must be between 0 and 100%' },
+      { key: 'nitrogen', min: 0, max: 500, msg: t('err_n_range') },
+      { key: 'phosphorus', min: 0, max: 500, msg: t('err_p_range') },
+      { key: 'potassium', min: 0, max: 500, msg: t('err_k_range') },
+      { key: 'ph', min: 0, max: 14, msg: t('err_ph_range') },
+      { key: 'organic_matter', min: 0, max: 100, msg: t('err_om_range') },
+      { key: 'moisture', min: 0, max: 100, msg: t('err_moisture_range') },
     ];
     let hasAtLeastOne = false;
     for (const f of fields) {
@@ -227,7 +227,17 @@ function SoilTestForm() {
       setPredictionReadings(payload);
       setPredictionTimestamp(new Date().toISOString());
       setPredictionStale(false);
-      toast.success(`${t('nd_result_title')}: ${res.data.predicted_category}`);
+      const catKeyMap = {
+        'No major nutrient deficiency': 'nd_cat_none',
+        'Nitrogen deficiency': 'nd_cat_nitrogen',
+        'Phosphorus deficiency': 'nd_cat_phosphorus',
+        'Potassium deficiency': 'nd_cat_potassium',
+        'Multiple nutrient deficiencies': 'nd_cat_multiple',
+      };
+      const localizedCat = catKeyMap[res.data.predicted_category]
+        ? t(catKeyMap[res.data.predicted_category])
+        : res.data.predicted_category;
+      toast.success(`${t('nd_result_title')}: ${localizedCat}`);
     } catch (err) {
       const msg = err.response?.data?.detail || t('nd_prediction_failed');
       setPredictionResult(null);
@@ -461,7 +471,7 @@ function SoilTestForm() {
                 rows="3"
                 value={formData.notes}
                 onChange={handleChange}
-                placeholder="Observed conditions, crop rotation notes, etc."
+                placeholder={t('placeholder_notes')}
                 className="form-control"
               />
             </div>

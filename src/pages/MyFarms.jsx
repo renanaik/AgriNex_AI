@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { TreePine, Plus, MapPin, Layers, Edit2, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage } from '../context/useLanguage';
 import api from '../api/axios';
 
 function MyFarms() {
@@ -13,21 +13,23 @@ function MyFarms() {
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState(null);
 
-  const fetchFarms = async () => {
-    try {
-      setLoading(true);
-      const res = await api.get('/api/farms');
-      setFarms(Array.isArray(res.data) ? res.data : []);
-    } catch (err) {
-      toast.error(err.response?.data?.detail || 'Failed to fetch farms');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchFarms();
-  }, []);
+    let active = true;
+    api
+      .get('/api/farms')
+      .then((res) => {
+        if (active) setFarms(Array.isArray(res.data) ? res.data : []);
+      })
+      .catch((err) => {
+        if (active) toast.error(err.response?.data?.detail || t('error_occurred'));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [t]);
 
   const handleDelete = async (id, name) => {
     if (!window.confirm(`${t('confirm_delete')} "${name}"?`)) {
@@ -40,7 +42,7 @@ function MyFarms() {
       toast.success(t('farm_deleted'));
       setFarms((prev) => prev.filter((f) => f.id !== id));
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Failed to delete farm');
+      toast.error(err.response?.data?.detail || t('err_delete_farm'));
     } finally {
       setDeletingId(null);
     }

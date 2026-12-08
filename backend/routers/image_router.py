@@ -10,14 +10,15 @@ import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 from fastapi import (
     APIRouter, Depends, HTTPException, UploadFile, File, Form,
-    Query, Header, Request, Body, status
+    Query, Header, Request, Response, Body, status
 )
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from config import (
     UPLOAD_DIR, SOIL_IMAGES_DIR, PROCESSED_DIR,
-    MAX_FILE_SIZE, ALLOWED_EXTENSIONS, ALLOWED_MIME_TYPES
+    MAX_FILE_SIZE, MAX_UPLOAD_IMAGE_DIM, ALLOWED_EXTENSIONS, ALLOWED_MIME_TYPES,
+    ALLOW_QUERY_TOKEN_AUTH,
 )
 from database import get_db
 from models import User, SoilImage, Farm, SoilTest, SoilAnalysis
@@ -25,7 +26,9 @@ from schemas import SoilImageResponse, SoilAnalysisResponse, ImageProcessRequest
 from dependencies import get_current_user
 from auth import decode_access_token
 from soil_classifier import classifier_service, SOIL_INFO, DISCLAIMER_TEXT, MODEL_NAME, MODEL_VERSION
-from preprocessing import apply_interactive_preprocessing
+from preprocessing import apply_interactive_preprocessing, normalize_and_resize_upload
+from i18n_ai import localize_soil_analysis
+import storage_service
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +40,11 @@ def _get_extension(filename: str) -> str:
     return filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
 
 
-def build_analysis_response(analysis: SoilAnalysis, image_version_used: Optional[str] = None) -> SoilAnalysisResponse:
+def build_analysis_response(
+    analysis: SoilAnalysis,
+    image_version_used: Optional[str] = None,
+    lang: Optional[str] = None,
+) -> SoilAnalysisResponse:
     """Format a SoilAnalysis SQLAlchemy model into SoilAnalysisResponse."""
     soil_info = SOIL_INFO.get(analysis.predicted_soil_type)
     probs = analysis.probabilities or {}
@@ -54,37 +61,40 @@ def build_analysis_response(analysis: SoilAnalysis, image_version_used: Optional
     # Filter out internal keys from public probabilities dict
     clean_probs = {k: v for k, v in probs.items() if not k.startswith("_")}
 
-    return SoilAnalysisResponse(
-        id=analysis.id,
-        soil_image_id=analysis.soil_image_id,
-        user_id=analysis.user_id,
-        farm_id=analysis.farm_id,
-        predicted_soil_type=analysis.predicted_soil_type,
-        predicted_soil_name=soil_info["name_en"] if soil_info else analysis.predicted_soil_type.replace("_", " "),
-        confidence=round(analysis.confidence, 2),
-        probabilities=clean_probs,
-        model_name=analysis.model_name,
-        model_version=analysis.model_version,
-        analysis_status=analysis.analysis_status,
-        analyzed_at=analysis.analyzed_at,
-        soil_info=soil_info,
-        disclaimer=DISCLAIMER_TEXT,
-        quality_status=quality_status,
-        quality_warning=quality_warning,
-        confidence_warning=confidence_warning,
-        image_version_used=image_version_used,
-    )
+    payload = {
+        "id": analysis.id,
+        "soil_image_id": analysis.soil_image_id,
+        "user_id": analysis.user_id,
+        "farm_id": analysis.farm_id,
+        "predicted_soil_type": analysis.predicted_soil_type,
+        "predicted_soil_name": soil_info["name_en"] if soil_info else analysis.predicted_soil_type.replace("_", " "),
+        "confidence": round(analysis.confidence, 2),
+        "probabilities": clean_probs,
+        "model_name": analysis.model_name,
+        "model_version": analysis.model_version,
+        "analysis_status": analysis.analysis_status,
+        "analyzed_at": analysis.analyzed_at,
+        "soil_info": soil_info,
+        "disclaimer": DISCLAIMER_TEXT,
+        "quality_status": quality_status,
+        "quality_warning": quality_warning,
+        "confidence_warning": confidence_warning,
+        "image_version_used": image_version_used,
+    }
+    payload = localize_soil_analysis(payload, lang)
+    return SoilAnalysisResponse(**payload)
 
 
-def build_soil_image_response(image: SoilImage) -> SoilImageResponse:
+def build_soil_image_response(image: SoilImage, lang: Optional[str] = None) -> SoilImageResponse:
     """Format a SoilImage model including its latest persistent AI analysis if available."""
     latest_resp = None
     if image.analyses and len(image.analyses) > 0:
         latest = image.analyses[0]
-        latest_resp = build_analysis_response(latest)
+        latest_resp = build_analysis_response(latest, lang=lang)
 
-    file_available = bool(image.file_path and os.path.isfile(image.file_path))
-    processed_available = bool(image.processed_path and os.path.isfile(image.processed_path))
+    file_available = storage_service.exists(image.file_path)
+    processed_available = storage_service.exists(image.processed_path)
+    backend_tag = "s3" if storage_service.is_s3_uri(image.file_path) else "local"
 
     return SoilImageResponse(
         id=image.id,
@@ -93,8 +103,12 @@ def build_soil_image_response(image: SoilImage) -> SoilImageResponse:
         soil_test_id=image.soil_test_id,
         original_filename=image.original_filename,
         stored_filename=image.stored_filename,
-        file_path=image.file_path,
-        processed_path=image.processed_path,
+        # Never expose internal server filesystem paths or S3 URIs in public JSON responses
+        file_path=None,
+        processed_path=None,
+        file_url=f"/api/images/{image.id}/file",
+        processed_url=f"/api/images/{image.id}/processed" if processed_available else None,
+        storage_backend=backend_tag,
         file_size=image.file_size,
         mime_type=image.mime_type,
         uploaded_at=image.uploaded_at,
@@ -110,13 +124,13 @@ def get_user_from_header_or_query(
     db: Session = Depends(get_db),
 ) -> User:
     """
-    Authenticate user via Bearer header OR query param 'token'.
-    Allows standard <img> HTML elements to access authenticated images securely.
+    Authenticate user via Authorization Bearer header (preferred) or legacy ?token= query param
+    when ALLOW_QUERY_TOKEN_AUTH is enabled. Frontend uses header-based Blob fetches exclusively.
     """
     jwt_str = None
     if authorization and authorization.startswith("Bearer "):
         jwt_str = authorization[len("Bearer "):]
-    elif token:
+    elif token and ALLOW_QUERY_TOKEN_AUTH:
         jwt_str = token
 
     if not jwt_str:
@@ -156,6 +170,7 @@ async def upload_image(
     farm_id: Optional[int] = Form(None),
     soil_test_id: Optional[int] = Form(None),
     auto_analyze: bool = Form(True),
+    x_language: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -253,22 +268,15 @@ async def upload_image(
                 )
             img.verify()
 
-        # Re-open for actual processing and EXIF orientation normalization
-        with Image.open(io.BytesIO(content)) as img:
-            try:
-                normalized_pil_image = ImageOps.exif_transpose(img)
-            except Exception:
-                normalized_pil_image = img
-            if normalized_pil_image.mode not in ("RGB", "L", "RGBA"):
-                normalized_pil_image = normalized_pil_image.convert("RGB")
-            else:
-                normalized_pil_image = normalized_pil_image.copy()
-
-            if normalized_pil_image.width < 10 or normalized_pil_image.height < 10:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail="Image dimensions are too small (minimum 10x10 px required).",
-                )
+        # Server-side dimension capping, EXIF orientation transpose & color normalization
+        stored_content, normalized_pil_image, _ = normalize_and_resize_upload(
+            content, max_dim=MAX_UPLOAD_IMAGE_DIM
+        )
+        if normalized_pil_image.width < 10 or normalized_pil_image.height < 10:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Image dimensions are too small (minimum 10x10 px required).",
+            )
     except HTTPException:
         raise
     except Exception:
@@ -278,25 +286,30 @@ async def upload_image(
         )
 
     # 6. Verify image decodability using OpenCV
-    decoded = cv2.imdecode(np.frombuffer(content, np.uint8), cv2.IMREAD_COLOR)
+    decoded = cv2.imdecode(np.frombuffer(stored_content, np.uint8), cv2.IMREAD_COLOR)
     if decoded is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Image file is corrupted and could not be decoded.",
         )
 
-    # 7. Write file to structured storage (farm directory)
-    if farm_id is not None:
-        dest_dir = os.path.join(SOIL_IMAGES_DIR, f"farm_{farm_id}")
-    else:
-        dest_dir = os.path.join(SOIL_IMAGES_DIR, f"user_{current_user.id}")
-
-    os.makedirs(dest_dir, exist_ok=True)
+    # 7. Write file via active storage abstraction (local or AWS S3)
+    owner_folder = f"farm_{farm_id}" if farm_id is not None else f"user_{current_user.id}"
     stored_filename = f"soil_{uuid.uuid4().hex[:12]}_{int(time.time())}.{ext}"
-    file_path = os.path.join(dest_dir, stored_filename)
+    relative_subpath = f"{owner_folder}/{stored_filename}"
 
-    with open(file_path, "wb") as f:
-        f.write(content)
+    try:
+        file_path = storage_service.save_image_bytes(
+            stored_content,
+            category="soil_images",
+            relative_subpath=relative_subpath,
+            content_type=file.content_type or "image/jpeg",
+        )
+    except (storage_service.StorageConfigError, storage_service.StorageError) as st_err:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(st_err),
+        )
 
     # 8. Run MobileNetV3-Small classifier on the image if auto_analyze is enabled
     classification_data = None
@@ -315,7 +328,7 @@ async def upload_image(
             original_filename=file.filename or "unknown",
             stored_filename=stored_filename,
             file_path=file_path,
-            file_size=len(content),
+            file_size=len(stored_content),
             mime_type=file.content_type,
         )
         db.add(image)
@@ -342,14 +355,10 @@ async def upload_image(
 
         db.commit()
         db.refresh(image)
-        return build_soil_image_response(image)
+        return build_soil_image_response(image, lang=x_language or current_user.language_preference)
     except Exception:
         db.rollback()
-        if os.path.exists(file_path):
-            try:
-                os.remove(file_path)
-            except OSError:
-                pass
+        storage_service.delete(file_path)
         raise
 
 
@@ -357,6 +366,7 @@ async def upload_image(
 @router.get("/", response_model=List[SoilImageResponse], include_in_schema=False)
 def list_images(
     farm_id: Optional[int] = Query(None),
+    x_language: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -366,13 +376,15 @@ def list_images(
         query = query.filter(SoilImage.farm_id == farm_id)
 
     images = query.order_by(SoilImage.uploaded_at.desc()).all()
-    return [build_soil_image_response(img) for img in images]
+    lang = x_language or current_user.language_preference
+    return [build_soil_image_response(img, lang=lang) for img in images]
 
 
 @router.get("/{image_id}", response_model=SoilImageResponse)
 @router.get("/{image_id}/", response_model=SoilImageResponse, include_in_schema=False)
 def get_image(
     image_id: int,
+    x_language: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -382,13 +394,14 @@ def get_image(
     ).first()
     if not image:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
-    return build_soil_image_response(image)
+    return build_soil_image_response(image, lang=x_language or current_user.language_preference)
 
 
 @router.get("/{image_id}/analysis", response_model=List[SoilAnalysisResponse])
 @router.get("/{image_id}/analysis/", response_model=List[SoilAnalysisResponse], include_in_schema=False)
 def get_image_analyses(
     image_id: int,
+    x_language: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -403,7 +416,8 @@ def get_image_analyses(
         SoilAnalysis.soil_image_id == image_id, SoilAnalysis.user_id == current_user.id
     ).order_by(SoilAnalysis.analyzed_at.desc()).all()
 
-    return [build_analysis_response(a) for a in analyses]
+    lang = x_language or current_user.language_preference
+    return [build_analysis_response(a, lang=lang) for a in analyses]
 
 
 @router.post("/{image_id}/classify", response_model=SoilAnalysisResponse)
@@ -412,6 +426,7 @@ def classify_stored_image(
     image_id: int,
     use_processed: bool = Query(False),
     options: Optional[ImageClassifyRequest] = Body(default=None),
+    x_language: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -427,16 +442,16 @@ def classify_stored_image(
 
     classify_processed = bool(use_processed or (options and options.use_processed))
     if classify_processed:
-        if not image.processed_path or not os.path.isfile(image.processed_path):
+        if not storage_service.exists(image.processed_path):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Processed image not available on disk. Apply preprocessing first or analyze original.",
+                detail="Processed image not available. Apply preprocessing first or analyze original.",
             )
         target_path = image.processed_path
         version_used = "processed"
     else:
-        if not image.file_path or not os.path.isfile(image.file_path):
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Original image file not found on disk")
+        if not storage_service.exists(image.file_path):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Original image file not found")
         target_path = image.file_path
         version_used = "original"
 
@@ -447,7 +462,10 @@ def classify_stored_image(
         )
 
     try:
-        with Image.open(target_path) as pil_img:
+        raw_bytes = storage_service.read_bytes(target_path)
+        if not raw_bytes:
+            raise FileNotFoundError("Image bytes missing")
+        with Image.open(io.BytesIO(raw_bytes)) as pil_img:
             transposed = ImageOps.exif_transpose(pil_img)
             res = classifier_service.classify_image(transposed)
     except Exception as e:
@@ -470,7 +488,11 @@ def classify_stored_image(
     db.add(analysis)
     db.commit()
     db.refresh(analysis)
-    return build_analysis_response(analysis, image_version_used=version_used)
+    return build_analysis_response(
+        analysis,
+        image_version_used=version_used,
+        lang=x_language or current_user.language_preference,
+    )
 
 
 @router.get("/{image_id}/file")
@@ -486,9 +508,45 @@ def get_image_file(
     ).first()
     if not image:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
-    if not image.file_path or not os.path.isfile(image.file_path):
+    if not image.file_path:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
+    if storage_service.is_s3_uri(image.file_path):
+        raw_bytes = storage_service.read_bytes(image.file_path)
+        if not raw_bytes:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found in cloud storage")
+        return Response(
+            content=raw_bytes,
+            media_type=image.mime_type,
+            headers={"Cache-Control": "private, no-store"},
+        )
+    if not os.path.isfile(image.file_path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on disk")
-    return FileResponse(image.file_path, media_type=image.mime_type)
+    return FileResponse(
+        image.file_path,
+        media_type=image.mime_type,
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@router.get("/{image_id}/signed-url")
+@router.get("/{image_id}/signed-url/", include_in_schema=False)
+def get_image_signed_url(
+    image_id: int,
+    processed: bool = Query(False),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return a short-lived pre-signed S3 URL (if stored on S3) or private API URL after ownership check."""
+    image = db.query(SoilImage).filter(
+        SoilImage.id == image_id, SoilImage.user_id == current_user.id
+    ).first()
+    if not image:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
+    target_ref = image.processed_path if processed else image.file_path
+    if not storage_service.exists(target_ref):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Requested image version not found")
+    fallback_url = f"/api/images/{image.id}/{'processed' if processed else 'file'}"
+    return storage_service.generate_signed_download_url(target_ref, fallback_api_url=fallback_url)
 
 
 @router.get("/{image_id}/processed")
@@ -504,9 +562,24 @@ def get_processed_image(
     ).first()
     if not image:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
-    if not image.processed_path or not os.path.exists(image.processed_path):
+    if not image.processed_path:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Processed image not available")
-    return FileResponse(image.processed_path, media_type=image.mime_type)
+    if storage_service.is_s3_uri(image.processed_path):
+        raw_bytes = storage_service.read_bytes(image.processed_path)
+        if not raw_bytes:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Processed image not found in cloud storage")
+        return Response(
+            content=raw_bytes,
+            media_type=image.mime_type,
+            headers={"Cache-Control": "private, no-store"},
+        )
+    if not os.path.exists(image.processed_path):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Processed image not available")
+    return FileResponse(
+        image.processed_path,
+        media_type=image.mime_type,
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @router.post("/{image_id}/process", response_model=SoilImageResponse)
@@ -514,6 +587,7 @@ def get_processed_image(
 def process_image(
     image_id: int,
     options: Optional[ImageProcessRequest] = Body(default=None),
+    x_language: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -527,8 +601,8 @@ def process_image(
     if not image:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
 
-    if not image.file_path or not os.path.isfile(image.file_path):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Original file not found on disk")
+    if not storage_service.exists(image.file_path):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Original file not found")
 
     opts = options or ImageProcessRequest()
 
@@ -537,14 +611,11 @@ def process_image(
         image.processed_path = None
         db.commit()
         db.refresh(image)
-        if old_processed and os.path.isfile(old_processed):
-            try:
-                os.remove(old_processed)
-            except OSError:
-                pass
-        return build_soil_image_response(image)
+        storage_service.delete(old_processed)
+        return build_soil_image_response(image, lang=x_language or current_user.language_preference)
 
-    img = cv2.imread(image.file_path)
+    raw_orig = storage_service.read_bytes(image.file_path)
+    img = cv2.imdecode(np.frombuffer(raw_orig, np.uint8), cv2.IMREAD_COLOR) if raw_orig else None
     if img is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -563,30 +634,31 @@ def process_image(
         max_dim=800,
     )
 
-    # 4. Save to processed directory (farm-organized)
-    if image.farm_id is not None:
-        dest_proc_dir = os.path.join(PROCESSED_DIR, f"farm_{image.farm_id}")
-    else:
-        dest_proc_dir = os.path.join(PROCESSED_DIR, f"user_{current_user.id}")
+    # 4. Save via storage abstraction
+    ext = _get_extension(image.stored_filename)
+    encode_ext = f".{ext}" if ext in ("jpg", "jpeg", "png", "webp") else ".jpg"
+    ok, enc_buf = cv2.imencode(encode_ext, processed_img)
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to encode processed image")
 
-    os.makedirs(dest_proc_dir, exist_ok=True)
+    owner_folder = f"farm_{image.farm_id}" if image.farm_id is not None else f"user_{current_user.id}"
     processed_filename = f"processed_{image.stored_filename}"
-    processed_path = os.path.join(dest_proc_dir, processed_filename)
-    cv2.imwrite(processed_path, processed_img)
+    processed_path = storage_service.save_image_bytes(
+        enc_buf.tobytes(),
+        category="processed",
+        relative_subpath=f"{owner_folder}/{processed_filename}",
+        content_type=image.mime_type or "image/jpeg",
+    )
 
     # 5. Update DB record with rollback protection
     try:
         image.processed_path = processed_path
         db.commit()
         db.refresh(image)
-        return build_soil_image_response(image)
+        return build_soil_image_response(image, lang=x_language or current_user.language_preference)
     except Exception:
         db.rollback()
-        if os.path.exists(processed_path):
-            try:
-                os.remove(processed_path)
-            except OSError:
-                pass
+        storage_service.delete(processed_path)
         raise
 
 
@@ -611,16 +683,8 @@ def delete_image(
     db.delete(image)
     db.commit()
 
-    # Clean up files from disk
-    if file_path and os.path.exists(file_path):
-        try:
-            os.remove(file_path)
-        except OSError:
-            pass
-    if processed_path and os.path.exists(processed_path):
-        try:
-            os.remove(processed_path)
-        except OSError:
-            pass
+    # Clean up files from local disk or S3 storage
+    storage_service.delete(file_path)
+    storage_service.delete(processed_path)
 
     return {"message": "Image deleted successfully"}

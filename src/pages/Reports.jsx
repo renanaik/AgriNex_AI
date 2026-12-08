@@ -1,32 +1,32 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   FileText,
   Printer,
-  Download,
   TreePine,
-  CheckCircle2,
-  AlertTriangle,
   Award,
   Calendar,
-  Layers,
   Activity,
-  ArrowRight,
   Eye,
+  Download,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useLanguage } from '../context/LanguageContext';
-import { useAuth } from '../context/AuthContext';
+import toast from 'react-hot-toast';
+import { useLanguage } from '../context/useLanguage';
+import { useAuth } from '../context/useAuth';
 import api from '../api/axios';
+import { downloadAuthenticatedPdf } from '../utils/downloadPdf';
+import { saveOfflineUserData, loadOfflineUserData } from '../utils/offlineCache';
 
 function Reports() {
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const { user } = useAuth();
   const navigate = useNavigate();
 
   const [farms, setFarms] = useState([]);
   const [tests, setTests] = useState([]);
   const [selectedFarmId, setSelectedFarmId] = useState('all');
-  const [loading, setLoading] = useState(true);
+  const [offlineNotice, setOfflineNotice] = useState(false);
+  const [docStamp] = useState(() => Date.now().toString().slice(-8));
 
   useEffect(() => {
     async function loadReportData() {
@@ -36,26 +36,50 @@ function Reports() {
           api.get('/api/soil-tests'),
         ]);
 
-        if (farmsRes.status === 'fulfilled' && Array.isArray(farmsRes.value.data)) {
-          setFarms(farmsRes.value.data);
+        const bothNetworkFailed =
+          farmsRes.status === 'rejected' &&
+          !farmsRes.reason?.response &&
+          testsRes.status === 'rejected' &&
+          !testsRes.reason?.response;
+
+        if (bothNetworkFailed && user?.id) {
+          const cached = loadOfflineUserData(user.id, 'reports_list');
+          if (cached?.data) {
+            setFarms(cached.data.farms || []);
+            setTests(cached.data.tests || []);
+            setOfflineNotice(true);
+            return;
+          }
         }
-        if (testsRes.status === 'fulfilled' && Array.isArray(testsRes.value.data)) {
-          setTests(testsRes.value.data);
+
+        const nextFarms =
+          farmsRes.status === 'fulfilled' && Array.isArray(farmsRes.value.data)
+            ? farmsRes.value.data
+            : [];
+        const nextTests =
+          testsRes.status === 'fulfilled' && Array.isArray(testsRes.value.data)
+            ? testsRes.value.data
+            : [];
+
+        setFarms(nextFarms);
+        setTests(nextTests);
+        setOfflineNotice(false);
+
+        if (user?.id && (farmsRes.status === 'fulfilled' || testsRes.status === 'fulfilled')) {
+          saveOfflineUserData(user.id, 'reports_list', { farms: nextFarms, tests: nextTests });
         }
       } catch (err) {
         console.error('Failed to load report data', err);
-      } finally {
-        setLoading(false);
       }
     }
 
     loadReportData();
-  }, []);
+  }, [user?.id]);
 
   const filteredTests = useMemo(() => {
     if (selectedFarmId === 'all') return tests;
     const farmIdNum = parseInt(selectedFarmId, 10);
-    return tests.filter((t) => t.farm_id === farmIdNum);
+    return tests.filter((item) => item.farm_id === farmIdNum);
   }, [tests, selectedFarmId]);
 
   const selectedFarmObj = useMemo(() => {
@@ -63,7 +87,6 @@ function Reports() {
     return farms.find((f) => f.id === parseInt(selectedFarmId, 10));
   }, [farms, selectedFarmId]);
 
-  // Aggregate stats
   const metrics = useMemo(() => {
     if (filteredTests.length === 0) {
       return {
@@ -86,8 +109,7 @@ function Reports() {
     const sumK = filteredTests.reduce((acc, cur) => acc + cur.potassium, 0);
     const sumOm = filteredTests.reduce((acc, cur) => acc + (cur.organic_matter || 0), 0);
     const sumMoist = filteredTests.reduce((acc, cur) => acc + (cur.moisture || 0), 0);
-
-    const healthyCount = filteredTests.filter((t) => t.status === 'Healthy').length;
+    const healthyCount = filteredTests.filter((item) => item.status === 'Healthy').length;
 
     const avgPh = Number((sumPh / count).toFixed(2));
     const avgN = Number((sumN / count).toFixed(1));
@@ -96,35 +118,29 @@ function Reports() {
     const avgOm = Number((sumOm / count).toFixed(1));
     const avgMoisture = Number((sumMoist / count).toFixed(1));
 
-    // Calculate Soil Health Index (0 - 100)
     let score = 50;
-
-    // pH scoring (ideal 6.5 - 7.5)
     if (avgPh >= 6.5 && avgPh <= 7.5) score += 20;
     else if (avgPh >= 6.0 && avgPh <= 8.0) score += 12;
     else score -= 10;
 
-    // Nitrogen scoring (ideal 120 - 250)
     if (avgN >= 120 && avgN <= 250) score += 12;
     else if (avgN >= 80) score += 6;
     else score -= 8;
 
-    // Phosphorus scoring (ideal 35 - 80)
     if (avgP >= 35 && avgP <= 80) score += 10;
     else if (avgP >= 20) score += 5;
     else score -= 5;
 
-    // Potassium scoring (ideal 150 - 300)
     if (avgK >= 150 && avgK <= 300) score += 8;
     else if (avgK >= 100) score += 4;
     else score -= 4;
 
     const healthScore = Math.max(20, Math.min(96, Math.round(score)));
-    let grade = 'B';
-    if (healthScore >= 80) grade = 'A (Excellent)';
-    else if (healthScore >= 65) grade = 'B (Good / Moderate)';
-    else if (healthScore >= 50) grade = 'C (Needs Attention)';
-    else grade = 'D (Critical)';
+    let grade;
+    if (healthScore >= 80) grade = 'A';
+    else if (healthScore >= 65) grade = 'B';
+    else if (healthScore >= 50) grade = 'C';
+    else grade = 'D';
 
     return {
       avgPh,
@@ -145,38 +161,40 @@ function Reports() {
 
   return (
     <div className="page-container report-page-printable">
+      {offlineNotice && (
+        <div className="pwa-offline-banner no-print" role="status">
+          {t('pwa_offline_cached_notice')}
+        </div>
+      )}
+
       <div className="page-header-flex no-print">
         <div className="page-title-group">
           <FileText size={26} className="title-icon" />
           <div>
             <h1>{t('reports')}</h1>
-            <p className="subtitle">
-              {language === 'gu'
-                ? 'જમીન વિશ્લેષણ અહેવાલ, આરોગ્ય ઇન્ડેક્સ અને પ્રમાણપત્ર'
-                : 'Comprehensive Soil Health Certificate, Nutrient Audits & Official Recommendations'}
-            </p>
+            <p className="subtitle">{t('reports_subtitle')}</p>
           </div>
         </div>
 
         <div className="report-action-buttons">
           <button className="primary-btn header-action-btn" onClick={handlePrint}>
-            <Printer size={16} /> Print / Save PDF Report
+            <Printer size={16} /> {t('rep_print_pdf')}
           </button>
         </div>
       </div>
 
-      {/* Filter Toolbar (hidden in print) */}
+      {/* Filter Toolbar */}
       <div className="filter-bar no-print">
         <div className="filter-group">
           <TreePine size={16} className="filter-icon" />
-          <label htmlFor="report-farm-select">Filter by Farm:</label>
+          <label htmlFor="report-farm-select">{t('rep_filter_by_farm')}:</label>
           <select
             id="report-farm-select"
             value={selectedFarmId}
             onChange={(e) => setSelectedFarmId(e.target.value)}
             className="filter-select"
           >
-            <option value="all">All Farms & Fields (બધા ખેતર)</option>
+            <option value="all">{t('rep_all_farms')}</option>
             {farms.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.farm_name} {f.field_name ? `(${f.field_name})` : ''}
@@ -185,36 +203,36 @@ function Reports() {
           </select>
         </div>
         <div className="record-count">
-          Analyzing <strong>{filteredTests.length}</strong> soil test record{filteredTests.length === 1 ? '' : 's'}
+          <strong>{filteredTests.length}</strong> {t('rep_analyzing_records')}
         </div>
       </div>
 
-      {/* Official Certificate & Report Container */}
+      {/* Report Container */}
       <div className="soil-report-sheet">
-        {/* Report Official Header */}
         <div className="report-doc-header">
           <div className="report-doc-brand">
             <div className="doc-logo-circle">
               <Award size={28} />
             </div>
             <div>
-              <h2>AgriNex Soil Health & Nutrient Analysis Report</h2>
-              <p className="doc-tagline">National Soil Health & Precision Agriculture Monitoring</p>
+              <h2>{t('rep_cert_title')}</h2>
+              <p className="doc-tagline">{t('rep_cert_tagline')}</p>
             </div>
           </div>
 
           <div className="report-meta-grid">
             <div>
-              <strong>Farmer Name:</strong> {user?.full_name || 'Farmer'}
+              <strong>{t('rep_farmer_name')}:</strong> {user?.full_name || t('farmer_fallback')}
             </div>
             <div>
-              <strong>Report Date:</strong> {new Date().toLocaleDateString()}
+              <strong>{t('rep_report_date')}:</strong> {new Date().toLocaleDateString()}
             </div>
             <div>
-              <strong>Field Target:</strong> {selectedFarmObj ? selectedFarmObj.farm_name : 'All Registered Farms'}
+              <strong>{t('rep_field_target')}:</strong>{' '}
+              {selectedFarmObj ? selectedFarmObj.farm_name : t('rep_all_registered_farms')}
             </div>
             <div>
-              <strong>Soil Type:</strong> {selectedFarmObj?.soil_type || 'Mixed / Loamy'}
+              <strong>{t('soil_type')}:</strong> {selectedFarmObj?.soil_type || t('rep_mixed_loamy')}
             </div>
           </div>
         </div>
@@ -222,36 +240,48 @@ function Reports() {
         {/* Score & Health Summary */}
         <div className="report-score-banner">
           <div className="score-block">
-            <span className="score-super">Soil Health Index</span>
+            <span className="score-super">{t('rep_health_index')}</span>
             <div className="score-main-val">
               <span className="big-num">{metrics.healthScore}</span>
               <span className="max-num">/ 100</span>
             </div>
-            <span className="score-grade-tag">Rating: {metrics.grade}</span>
+            <span className="score-grade-tag">
+              {t('rep_rating')}: {metrics.grade}
+            </span>
           </div>
 
           <div className="score-details-list">
             <div className="score-stat-cell">
-              <span className="cell-label">Average pH</span>
-              <span className={`cell-val ${metrics.avgPh >= 6.5 && metrics.avgPh <= 7.5 ? 'text-healthy' : 'text-warn'}`}>
+              <span className="cell-label">{t('rep_avg_ph')}</span>
+              <span
+                className={`cell-val ${
+                  metrics.avgPh >= 6.5 && metrics.avgPh <= 7.5 ? 'text-healthy' : 'text-warn'
+                }`}
+              >
                 {metrics.avgPh || '-'}
               </span>
-              <span className="cell-hint">Ideal: 6.5 - 7.5</span>
+              <span className="cell-hint">{t('rep_ideal_ph')}</span>
             </div>
             <div className="score-stat-cell">
-              <span className="cell-label">Avg Nitrogen (N)</span>
-              <span className="cell-val">{metrics.avgN} mg/kg</span>
-              <span className="cell-hint">Target: 140+</span>
+              <span className="cell-label">{t('rep_avg_n')}</span>
+              <span className="cell-val">
+                {metrics.avgN} {t('mg_kg')}
+              </span>
+              <span className="cell-hint">{t('rep_target_140')}</span>
             </div>
             <div className="score-stat-cell">
-              <span className="cell-label">Avg Phosphorus (P)</span>
-              <span className="cell-val">{metrics.avgP} mg/kg</span>
-              <span className="cell-hint">Target: 35+</span>
+              <span className="cell-label">{t('rep_avg_p')}</span>
+              <span className="cell-val">
+                {metrics.avgP} {t('mg_kg')}
+              </span>
+              <span className="cell-hint">{t('rep_target_35')}</span>
             </div>
             <div className="score-stat-cell">
-              <span className="cell-label">Avg Potassium (K)</span>
-              <span className="cell-val">{metrics.avgK} mg/kg</span>
-              <span className="cell-hint">Target: 150+</span>
+              <span className="cell-label">{t('rep_avg_k')}</span>
+              <span className="cell-val">
+                {metrics.avgK} {t('mg_kg')}
+              </span>
+              <span className="cell-hint">{t('rep_target_150')}</span>
             </div>
           </div>
         </div>
@@ -259,158 +289,230 @@ function Reports() {
         {/* Detailed Parameter Audit Table */}
         <div className="report-section-box">
           <h3 className="report-box-title">
-            <Activity size={18} /> Soil Nutrient Audit & Quality Benchmark
+            <Activity size={18} /> {t('rep_audit_title')}
           </h3>
 
           <div className="table-container">
             <table>
               <thead>
                 <tr>
-                  <th>Nutrient / Parameter</th>
-                  <th>Observed Average</th>
-                  <th>Optimal Benchmark</th>
-                  <th>Status Assessment</th>
-                  <th>Correction Action</th>
+                  <th>{t('rep_col_param')}</th>
+                  <th>{t('rep_col_observed')}</th>
+                  <th>{t('rep_col_benchmark')}</th>
+                  <th>{t('rep_col_status')}</th>
+                  <th>{t('rep_col_action')}</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
                   <td>
-                    <strong>Soil Reaction (pH)</strong>
+                    <strong>{t('soil_ph')}</strong>
                   </td>
                   <td>{metrics.avgPh}</td>
-                  <td>6.5 - 7.5 (Neutral)</td>
+                  <td>6.5 – 7.5</td>
                   <td>
-                    <span className={`status ${metrics.avgPh >= 6.5 && metrics.avgPh <= 7.5 ? 'healthy' : metrics.avgPh < 6.0 || metrics.avgPh > 8.0 ? 'poor' : 'needs-attention'}`}>
-                      {metrics.avgPh >= 6.5 && metrics.avgPh <= 7.5 ? 'Optimal' : metrics.avgPh < 6.5 ? 'Acidic' : 'Alkaline'}
+                    <span
+                      className={`status ${
+                        metrics.avgPh >= 6.5 && metrics.avgPh <= 7.5
+                          ? 'healthy'
+                          : metrics.avgPh < 6.0 || metrics.avgPh > 8.0
+                          ? 'poor'
+                          : 'needs-attention'
+                      }`}
+                    >
+                      {metrics.avgPh >= 6.5 && metrics.avgPh <= 7.5
+                        ? t('rep_status_optimal')
+                        : metrics.avgPh < 6.5
+                        ? t('rep_status_acidic')
+                        : t('rep_status_alkaline')}
                     </span>
                   </td>
                   <td>
-                    {metrics.avgPh < 6.5 ? 'Apply Agricultural Lime (CaCO3)' : metrics.avgPh > 7.5 ? 'Apply Gypsum & Organic Compost' : 'No correction required'}
+                    {metrics.avgPh < 6.5
+                      ? t('rep_action_lime')
+                      : metrics.avgPh > 7.5
+                      ? t('rep_action_gypsum')
+                      : t('rep_action_none')}
                   </td>
                 </tr>
 
                 <tr>
                   <td>
-                    <strong>Available Nitrogen (N)</strong>
+                    <strong>{t('nitrogen')}</strong>
                   </td>
-                  <td>{metrics.avgN} mg/kg</td>
-                  <td>140 - 280 mg/kg</td>
                   <td>
-                    <span className={`status ${metrics.avgN >= 140 ? 'healthy' : metrics.avgN < 80 ? 'poor' : 'needs-attention'}`}>
-                      {metrics.avgN >= 140 ? 'Adequate' : metrics.avgN < 80 ? 'Deficient' : 'Low'}
+                    {metrics.avgN} {t('mg_kg')}
+                  </td>
+                  <td>140 – 280 {t('mg_kg')}</td>
+                  <td>
+                    <span
+                      className={`status ${
+                        metrics.avgN >= 140
+                          ? 'healthy'
+                          : metrics.avgN < 80
+                          ? 'poor'
+                          : 'needs-attention'
+                      }`}
+                    >
+                      {metrics.avgN >= 140
+                        ? t('rep_status_adequate')
+                        : metrics.avgN < 80
+                        ? t('rep_status_deficient')
+                        : t('rep_status_low')}
+                    </span>
+                  </td>
+                  <td>{metrics.avgN < 140 ? t('rep_action_urea') : t('rep_action_urea_ok')}</td>
+                </tr>
+
+                <tr>
+                  <td>
+                    <strong>{t('phosphorus')}</strong>
+                  </td>
+                  <td>
+                    {metrics.avgP} {t('mg_kg')}
+                  </td>
+                  <td>35 – 70 {t('mg_kg')}</td>
+                  <td>
+                    <span
+                      className={`status ${
+                        metrics.avgP >= 35
+                          ? 'healthy'
+                          : metrics.avgP < 20
+                          ? 'poor'
+                          : 'needs-attention'
+                      }`}
+                    >
+                      {metrics.avgP >= 35
+                        ? t('rep_status_adequate')
+                        : metrics.avgP < 20
+                        ? t('rep_status_deficient')
+                        : t('rep_status_moderate')}
                     </span>
                   </td>
                   <td>
-                    {metrics.avgN < 140 ? 'Apply Neem-Coated Urea in split doses & green manuring' : 'Maintain balanced dosing'}
+                    {metrics.avgP < 35 ? t('rep_action_phosphate') : t('rep_action_phosphate_ok')}
                   </td>
                 </tr>
 
                 <tr>
                   <td>
-                    <strong>Available Phosphorus (P)</strong>
+                    <strong>{t('potassium')}</strong>
                   </td>
-                  <td>{metrics.avgP} mg/kg</td>
-                  <td>35 - 70 mg/kg</td>
                   <td>
-                    <span className={`status ${metrics.avgP >= 35 ? 'healthy' : metrics.avgP < 20 ? 'poor' : 'needs-attention'}`}>
-                      {metrics.avgP >= 35 ? 'Adequate' : metrics.avgP < 20 ? 'Deficient' : 'Moderate'}
+                    {metrics.avgK} {t('mg_kg')}
+                  </td>
+                  <td>150 – 300 {t('mg_kg')}</td>
+                  <td>
+                    <span
+                      className={`status ${
+                        metrics.avgK >= 150
+                          ? 'healthy'
+                          : metrics.avgK < 100
+                          ? 'poor'
+                          : 'needs-attention'
+                      }`}
+                    >
+                      {metrics.avgK >= 150
+                        ? t('rep_status_adequate')
+                        : metrics.avgK < 100
+                        ? t('rep_status_deficient')
+                        : t('rep_status_low')}
                     </span>
                   </td>
-                  <td>
-                    {metrics.avgP < 35 ? 'Apply Single Super Phosphate (SSP) or DAP + PSB culture' : 'Maintain crop rotation'}
-                  </td>
+                  <td>{metrics.avgK < 150 ? t('rep_action_potash') : t('rep_action_potash_ok')}</td>
                 </tr>
 
                 <tr>
                   <td>
-                    <strong>Available Potassium (K)</strong>
-                  </td>
-                  <td>{metrics.avgK} mg/kg</td>
-                  <td>150 - 300 mg/kg</td>
-                  <td>
-                    <span className={`status ${metrics.avgK >= 150 ? 'healthy' : metrics.avgK < 100 ? 'poor' : 'needs-attention'}`}>
-                      {metrics.avgK >= 150 ? 'Adequate' : metrics.avgK < 100 ? 'Deficient' : 'Low'}
-                    </span>
-                  </td>
-                  <td>
-                    {metrics.avgK < 150 ? 'Apply Muriate of Potash (MOP) to boost crop drought resistance' : 'Satisfactory levels'}
-                  </td>
-                </tr>
-
-                <tr>
-                  <td>
-                    <strong>Organic Matter</strong>
+                    <strong>{t('organic_matter')}</strong>
                   </td>
                   <td>{metrics.avgOm}%</td>
                   <td>&gt; 2.5%</td>
                   <td>
                     <span className={`status ${metrics.avgOm >= 2.5 ? 'healthy' : 'needs-attention'}`}>
-                      {metrics.avgOm >= 2.5 ? 'Rich' : 'Moderate'}
+                      {metrics.avgOm >= 2.5 ? t('rep_status_rich') : t('rep_status_moderate')}
                     </span>
                   </td>
-                  <td>
-                    {metrics.avgOm < 2.5 ? 'Incorporate 4-5 tonnes Farm Yard Manure (FYM) or crop residue' : 'Continue organic mulching'}
-                  </td>
+                  <td>{metrics.avgOm < 2.5 ? t('rep_action_fym') : t('rep_action_fym_ok')}</td>
                 </tr>
               </tbody>
             </table>
           </div>
         </div>
 
-        {/* Historical Log of Field Tests */}
+        {/* Historical Log */}
         <div className="report-section-box">
           <h3 className="report-box-title">
-            <Calendar size={18} /> Soil Test Log Included in this Report
+            <Calendar size={18} /> {t('rep_test_log_title')}
           </h3>
 
           {filteredTests.length === 0 ? (
-            <p className="text-muted">No soil test records found for the selected filter.</p>
+            <p className="text-muted">{t('rep_no_records')}</p>
           ) : (
             <div className="table-container">
               <table>
                 <thead>
                   <tr>
-                    <th>Date</th>
-                    <th>Field / Farm</th>
-                    <th>pH</th>
-                    <th>N (mg/kg)</th>
-                    <th>P (mg/kg)</th>
-                    <th>K (mg/kg)</th>
-                    <th>Status</th>
-                    <th className="no-print">View</th>
+                    <th>{t('date')}</th>
+                    <th>{t('field')}</th>
+                    <th>{t('soil_ph')}</th>
+                    <th>N ({t('mg_kg')})</th>
+                    <th>P ({t('mg_kg')})</th>
+                    <th>K ({t('mg_kg')})</th>
+                    <th>{t('status')}</th>
+                    <th className="no-print">{t('view_details')}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredTests.map((t) => (
+                  {filteredTests.map((item) => (
                     <tr
-                      key={t.id}
+                      key={item.id}
                       className="clickable-report-row"
-                      onClick={() => navigate(`/reports/${t.id}`)}
-                      title="Click to view detailed soil report"
+                      onClick={() => navigate(`/reports/${item.id}`)}
                     >
-                      <td>{new Date(t.tested_at).toLocaleDateString()}</td>
-                      <td>{farms.find((f) => f.id === t.farm_id)?.farm_name || `Farm #${t.farm_id || '-'}`}</td>
-                      <td>{t.ph}</td>
-                      <td>{t.nitrogen}</td>
-                      <td>{t.phosphorus}</td>
-                      <td>{t.potassium}</td>
+                      <td>{new Date(item.tested_at).toLocaleDateString()}</td>
                       <td>
-                        <span className={`status ${t.status?.toLowerCase().replace(' ', '-')}`}>
-                          {t.status}
+                        {farms.find((f) => f.id === item.farm_id)?.farm_name ||
+                          (item.farm_id ? `${t('field')} #${item.farm_id}` : '-')}
+                      </td>
+                      <td>{item.ph}</td>
+                      <td>{item.nitrogen}</td>
+                      <td>{item.phosphorus}</td>
+                      <td>{item.potassium}</td>
+                      <td>
+                        <span className={`status ${item.status?.toLowerCase().replace(' ', '-')}`}>
+                          {t(item.status?.toLowerCase().replace(' ', '_')) || item.status}
                         </span>
                       </td>
                       <td className="no-print">
-                        <button
-                          className="view-report-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            navigate(`/reports/${t.id}`);
-                          }}
-                          title="View Full Report"
-                        >
-                          <Eye size={15} /> Report
-                        </button>
+                        <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            className="view-report-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/reports/${item.id}`);
+                            }}
+                          >
+                            <Eye size={15} /> {t('rep_view_btn')}
+                          </button>
+                          <button
+                            type="button"
+                            className="view-report-btn"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              try {
+                                await downloadAuthenticatedPdf(
+                                  `/api/soil-tests/${item.id}/pdf`,
+                                  `agrinex-soil-report-${item.id}.pdf`
+                                );
+                              } catch {
+                                toast.error(t('pdf_download_error'));
+                              }
+                            }}
+                          >
+                            <Download size={15} /> {t('pdf_download_btn')}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -420,17 +522,16 @@ function Reports() {
           )}
         </div>
 
-        {/* Official Certification Signature Block */}
         <div className="report-signature-block">
           <div>
-            <p className="sig-title">System Verified By:</p>
-            <p className="sig-name">AgriNex Digital Soil Testing Platform</p>
-            <span className="sig-id">Doc ID: AGX-{Date.now().toString().slice(-8)}</span>
+            <p className="sig-title">{t('rep_sig_verified_by')}:</p>
+            <p className="sig-name">{t('rep_sig_platform')}</p>
+            <span className="sig-id">Doc ID: AGX-{docStamp}</span>
           </div>
 
           <div className="sig-box">
             <div className="sig-line"></div>
-            <p className="sig-title">Certified Soil Analyst Signature</p>
+            <p className="sig-title">{t('rep_sig_analyst')}</p>
           </div>
         </div>
       </div>

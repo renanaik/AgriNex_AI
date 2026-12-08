@@ -1,7 +1,6 @@
-import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FlaskConical, TestTube, Upload, History, ArrowRight } from 'lucide-react';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage } from '../context/useLanguage';
 
 function AnalyzeSoil() {
   const { t } = useLanguage();
@@ -11,15 +10,15 @@ function AnalyzeSoil() {
     {
       id: 'test',
       title: t('soil_test'),
-      description: 'Input chemical nutrient levels: Nitrogen (N), Phosphorus (P), Potassium (K), Soil pH, Organic Matter, and Moisture.',
+      description: t('analyze_desc_test'),
       icon: TestTube,
       to: '/soil-test',
       btnText: '+ ' + t('add_soil_test'),
     },
     {
       id: 'upload',
-      title: `${t('upload_image')} & AI Classifier`,
-      description: 'Upload or capture soil images with live camera, classify into 7 soil categories using MobileNetV3 AI, and inspect texture with OpenCV.',
+      title: t('upload_image'),
+      description: t('analyze_desc_upload'),
       icon: Upload,
       to: '/upload',
       btnText: t('upload_image'),
@@ -27,7 +26,7 @@ function AnalyzeSoil() {
     {
       id: 'history',
       title: t('soil_history'),
-      description: 'Inspect previous laboratory and field soil analysis records, view historical trends, and evaluate field health over time.',
+      description: t('analyze_desc_history'),
       icon: History,
       to: '/history',
       btnText: t('view_all') + ' ' + t('soil_history'),

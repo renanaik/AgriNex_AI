@@ -5527,3 +5527,58 @@ tbody tr:hover {
     gap: 10px;
   }
 }
+
+/* ── PWA Status, Install Button & Authenticated Image Helpers ────────────── */
+.pwa-offline-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--warning-light);
+  color: var(--warning);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pwa-install-btn {
+  padding: 6px 11px;
+  font-size: 12.5px;
+}
+
+.pwa-offline-banner {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--warning-light);
+  border: 1px solid #f5d08a;
+  color: #7c4d08;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.auth-img-fallback,
+.auth-img-loading {
+  width: 100%;
+  height: 100%;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--text-subtle);
+  background: var(--bg-page);
+  font-size: 12px;
+  text-align: center;
+  padding: 8px;
+}
+
+@keyframes agx-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.spin {
+  animation: agx-spin 1s linear infinite;
+}

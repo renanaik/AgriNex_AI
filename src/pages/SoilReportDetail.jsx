@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -9,178 +9,154 @@ import {
   AlertTriangle,
   XCircle,
   Sprout,
-  TreePine,
-  Calendar,
-  Layers,
   TrendingUp,
   Printer,
   Leaf,
+  Download,
 } from 'lucide-react';
-import { useLanguage } from '../context/LanguageContext';
-import { useAuth } from '../context/AuthContext';
+import toast from 'react-hot-toast';
+import { useLanguage } from '../context/useLanguage';
+import { useAuth } from '../context/useAuth';
 import api from '../api/axios';
 import NutrientDeficiencyCard from '../components/NutrientDeficiencyCard';
 import NutrientModelInfoPanel from '../components/NutrientModelInfoPanel';
 import AiModelInsights from '../components/AiModelInsights';
-
-// ── Benchmarks & assessment logic (reused from Reports page aggregate logic) ──
+import FertilizerSchedulePanel from '../components/FertilizerSchedulePanel';
+import SpeakAdvisoryButton from '../components/SpeakAdvisoryButton';
+import { downloadAuthenticatedPdf } from '../utils/downloadPdf';
+import { saveOfflineUserData, loadOfflineUserData } from '../utils/offlineCache';
 
 const BENCHMARKS = {
-  nitrogen:       { label: 'Nitrogen (N)',                unit: 'mg/kg', optimalLow: 140,  optimalHigh: 280,  benchmarkText: '140 – 280 mg/kg' },
-  phosphorus:     { label: 'Phosphorus (P)',              unit: 'mg/kg', optimalLow: 35,   optimalHigh: 70,   benchmarkText: '35 – 70 mg/kg' },
-  potassium:      { label: 'Potassium (K)',               unit: 'mg/kg', optimalLow: 150,  optimalHigh: 300,  benchmarkText: '150 – 300 mg/kg' },
-  ph:             { label: 'Soil pH',                     unit: '',      optimalLow: 6.5,  optimalHigh: 7.5,  benchmarkText: '6.5 – 7.5 (Neutral)' },
-  organic_matter: { label: 'Organic Matter',              unit: '%',     optimalLow: 2.5,  optimalHigh: 100,  benchmarkText: '> 2.5%' },
-  moisture:       { label: 'Moisture',                    unit: '%',     optimalLow: 20,   optimalHigh: 60,   benchmarkText: '20 – 60%' },
+  nitrogen:       { labelKey: 'nitrogen',       unitKey: 'mg_kg',   optimalLow: 140, optimalHigh: 280, benchmarkText: '140 – 280 mg/kg' },
+  phosphorus:     { labelKey: 'phosphorus',     unitKey: 'mg_kg',   optimalLow: 35,  optimalHigh: 70,  benchmarkText: '35 – 70 mg/kg' },
+  potassium:      { labelKey: 'potassium',      unitKey: 'mg_kg',   optimalLow: 150, optimalHigh: 300, benchmarkText: '150 – 300 mg/kg' },
+  ph:             { labelKey: 'soil_ph',        unitKey: '',        optimalLow: 6.5, optimalHigh: 7.5, benchmarkText: '6.5 – 7.5' },
+  organic_matter: { labelKey: 'organic_matter', unitKey: 'percent', optimalLow: 2.5, optimalHigh: 100, benchmarkText: '> 2.5%' },
+  moisture:       { labelKey: 'moisture',       unitKey: 'percent', optimalLow: 20,  optimalHigh: 60,  benchmarkText: '20 – 60%' },
 };
 
-function assessParameter(key, value) {
+function assessParameter(key, value, t) {
   if (value === null || value === undefined) {
-    return { status: 'N/A', cssClass: '', correction: 'No data recorded for this parameter.' };
+    return { status: 'N/A', cssClass: '', correction: '—' };
   }
 
   const b = BENCHMARKS[key];
   if (!b) return { status: 'N/A', cssClass: '', correction: '—' };
 
-  // pH has special logic (acidic vs alkaline)
   if (key === 'ph') {
     if (value >= b.optimalLow && value <= b.optimalHigh) {
-      return { status: 'Optimal', cssClass: 'healthy', correction: 'No correction required. Soil pH is within the ideal neutral range.' };
+      return { status: t('rep_status_optimal'), cssClass: 'healthy', correction: t('rep_action_none') };
     }
     if (value < b.optimalLow) {
-      const severity = value < 5.5 ? 'Low (Strongly Acidic)' : 'Slightly Acidic';
       return {
-        status: severity,
+        status: value < 5.5 ? t('rep_status_acidic') : t('rep_status_low'),
         cssClass: value < 5.5 ? 'poor' : 'needs-attention',
-        correction: 'Apply Agricultural Lime (CaCO3) at 200–400 kg/acre, 3–4 weeks before sowing. Incorporate well-rotted Farm Yard Manure (FYM) to buffer acidity.',
+        correction: t('rep_action_lime'),
       };
     }
-    const severity = value > 8.5 ? 'High (Strongly Alkaline)' : 'Slightly Alkaline';
     return {
-      status: severity,
+      status: t('rep_status_alkaline'),
       cssClass: value > 8.5 ? 'poor' : 'needs-attention',
-      correction: 'Apply 250 kg Agricultural Gypsum + 2–3 tonnes organic compost per acre to displace sodium and lower pH.',
+      correction: t('rep_action_gypsum'),
     };
   }
 
-  // Nitrogen
   if (key === 'nitrogen') {
     if (value >= b.optimalLow && value <= b.optimalHigh) {
-      return { status: 'Adequate', cssClass: 'healthy', correction: 'Maintain balanced nitrogen dosing with existing fertilizer schedule.' };
+      return { status: t('rep_status_adequate'), cssClass: 'healthy', correction: t('rep_action_urea_ok') };
     }
     if (value < b.optimalLow) {
-      const severity = value < 80 ? 'Deficient' : 'Low';
       return {
-        status: severity,
+        status: value < 80 ? t('rep_status_deficient') : t('rep_status_low'),
         cssClass: value < 80 ? 'poor' : 'needs-attention',
-        correction: 'Apply 45–55 kg Neem-Coated Urea per acre in 2–3 split doses. Integrate green manuring (Dhaincha / Sunhemp) for sustained nitrogen release.',
+        correction: t('rep_action_urea'),
       };
     }
-    return { status: 'High', cssClass: 'needs-attention', correction: 'Reduce synthetic urea by 30–40%. Excess nitrogen promotes vegetative growth over grain production and attracts pests.' };
+    return { status: t('rep_status_high'), cssClass: 'needs-attention', correction: t('rep_action_urea_ok') };
   }
 
-  // Phosphorus
   if (key === 'phosphorus') {
     if (value >= b.optimalLow && value <= b.optimalHigh) {
-      return { status: 'Adequate', cssClass: 'healthy', correction: 'Maintain crop rotation with legumes. No additional phosphorus needed.' };
+      return { status: t('rep_status_adequate'), cssClass: 'healthy', correction: t('rep_action_phosphate_ok') };
     }
     if (value < b.optimalLow) {
-      const severity = value < 20 ? 'Deficient' : 'Moderate';
       return {
-        status: severity,
+        status: value < 20 ? t('rep_status_deficient') : t('rep_status_moderate'),
         cssClass: value < 20 ? 'poor' : 'needs-attention',
-        correction: 'Apply 50 kg DAP or 100 kg Single Super Phosphate (SSP) per acre at basal stage. Use PSB (Phosphate Solubilizing Bacteria) culture with FYM.',
+        correction: t('rep_action_phosphate'),
       };
     }
-    return { status: 'High', cssClass: 'needs-attention', correction: 'Reduce phosphatic fertilizer application. High P may inhibit zinc and iron uptake.' };
+    return { status: t('rep_status_high'), cssClass: 'needs-attention', correction: t('rep_action_phosphate_ok') };
   }
 
-  // Potassium
   if (key === 'potassium') {
     if (value >= b.optimalLow && value <= b.optimalHigh) {
-      return { status: 'Adequate', cssClass: 'healthy', correction: 'Satisfactory potassium levels. Continue current management.' };
+      return { status: t('rep_status_adequate'), cssClass: 'healthy', correction: t('rep_action_potash_ok') };
     }
     if (value < b.optimalLow) {
-      const severity = value < 100 ? 'Deficient' : 'Low';
       return {
-        status: severity,
+        status: value < 100 ? t('rep_status_deficient') : t('rep_status_low'),
         cssClass: value < 100 ? 'poor' : 'needs-attention',
-        correction: 'Apply 25–35 kg Muriate of Potash (MOP) per acre to boost crop drought resistance and stem strength.',
+        correction: t('rep_action_potash'),
       };
     }
-    return { status: 'High', cssClass: 'needs-attention', correction: 'Reduce potash application. Excessive potassium may interfere with magnesium and calcium absorption.' };
+    return { status: t('rep_status_high'), cssClass: 'needs-attention', correction: t('rep_action_potash_ok') };
   }
 
-  // Organic Matter
   if (key === 'organic_matter') {
     if (value >= b.optimalLow) {
-      return { status: 'Rich', cssClass: 'healthy', correction: 'Continue organic mulching and crop residue recycling to sustain organic carbon.' };
+      return { status: t('rep_status_rich'), cssClass: 'healthy', correction: t('rep_action_fym_ok') };
     }
     return {
-      status: value < 1.5 ? 'Deficient' : 'Moderate',
+      status: value < 1.5 ? t('rep_status_deficient') : t('rep_status_moderate'),
       cssClass: value < 1.5 ? 'poor' : 'needs-attention',
-      correction: 'Incorporate 4–5 tonnes well-rotted FYM or 1.5 tonnes vermicompost per acre. Consider cover cropping to build organic matter.',
+      correction: t('rep_action_fym'),
     };
   }
 
-  // Moisture
   if (key === 'moisture') {
     if (value >= b.optimalLow && value <= b.optimalHigh) {
-      return { status: 'Optimal', cssClass: 'healthy', correction: 'Moisture is within the suitable range. Continue current irrigation schedule.' };
+      return { status: t('rep_status_optimal'), cssClass: 'healthy', correction: t('rep_action_none') };
     }
     if (value < b.optimalLow) {
       return {
-        status: value < 10 ? 'Critically Dry' : 'Low',
+        status: value < 10 ? t('rep_status_dry') : t('rep_status_low'),
         cssClass: value < 10 ? 'poor' : 'needs-attention',
-        correction: 'Increase irrigation frequency. Apply organic mulch (4–6 cm layer) to reduce evaporation and retain soil moisture.',
+        correction: t('rep_action_mulch'),
       };
     }
     return {
-      status: 'Waterlogged',
+      status: t('rep_status_waterlogged'),
       cssClass: 'needs-attention',
-      correction: 'Improve drainage. Excess moisture may cause root rot and fungal diseases. Consider raised-bed planting.',
+      correction: t('rep_action_drainage'),
     };
   }
 
   return { status: 'N/A', cssClass: '', correction: '—' };
 }
 
-// ── Health score calculation (same logic as Reports.jsx) ──
-
 function computeHealthScore(test) {
   let score = 50;
-
-  // pH (ideal 6.5–7.5)
   if (test.ph >= 6.5 && test.ph <= 7.5) score += 20;
   else if (test.ph >= 6.0 && test.ph <= 8.0) score += 12;
   else score -= 10;
 
-  // Nitrogen (ideal 120–250)
   if (test.nitrogen >= 120 && test.nitrogen <= 250) score += 12;
   else if (test.nitrogen >= 80) score += 6;
   else score -= 8;
 
-  // Phosphorus (ideal 35–80)
   if (test.phosphorus >= 35 && test.phosphorus <= 80) score += 10;
   else if (test.phosphorus >= 20) score += 5;
   else score -= 5;
 
-  // Potassium (ideal 150–300)
   if (test.potassium >= 150 && test.potassium <= 300) score += 8;
   else if (test.potassium >= 100) score += 4;
   else score -= 4;
 
   const healthScore = Math.max(20, Math.min(96, Math.round(score)));
-  let grade;
-  if (healthScore >= 80) grade = 'A (Excellent)';
-  else if (healthScore >= 65) grade = 'B (Good / Moderate)';
-  else if (healthScore >= 50) grade = 'C (Needs Attention)';
-  else grade = 'D (Critical)';
-
+  const grade = healthScore >= 80 ? 'A' : healthScore >= 65 ? 'B' : healthScore >= 50 ? 'C' : 'D';
   return { healthScore, grade };
 }
-
-// ── Crop suitability (reuse CROP_DATABASE from CropAdvisory logic) ──
 
 const CROP_DATABASE = [
   { id: 'wheat', nameEn: 'Wheat', idealPh: [6.0, 7.5], minN: 80, minP: 30, minK: 120, preferredSoil: ['Loamy', 'Clay', 'Silt'] },
@@ -208,66 +184,66 @@ function getTopCrops(test, soilType) {
     .slice(0, 4);
 }
 
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// COMPONENT
-// ═══════════════════════════════════════════════════════════════════════════════
-
 function SoilReportDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const { user } = useAuth();
 
   const [test, setTest] = useState(null);
   const [farm, setFarm] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [offlineNotice, setOfflineNotice] = useState(false);
 
   useEffect(() => {
     let mounted = true;
 
     async function loadReport() {
       try {
-        setLoading(true);
-        setError(null);
-
-        // Fetch the soil test by ID (backend enforces ownership)
         const testRes = await api.get(`/api/soil-tests/${id}`);
         const testData = testRes.data;
-
         if (!mounted) return;
         setTest(testData);
+        setError(null);
+        setOfflineNotice(false);
 
-        // If the test is linked to a farm, fetch farm details
+        let farmData = null;
         if (testData.farm_id) {
           try {
             const farmRes = await api.get(`/api/farms/${testData.farm_id}`);
-            if (mounted) setFarm(farmRes.data);
-          } catch (farmErr) {
-            // Farm may have been deleted; non-critical
-            console.warn('Could not load farm details', farmErr);
+            farmData = farmRes.data;
+            if (mounted) setFarm(farmData);
+          } catch {
+            // non-critical if farm missing
           }
+        }
+        if (user?.id) {
+          saveOfflineUserData(user.id, `report_${id}`, { test: testData, farm: farmData });
         }
       } catch (err) {
         if (!mounted) return;
-        if (err.response?.status === 404) {
-          setError('Soil test report not found or access denied.');
-        } else if (err.response?.status === 401) {
-          setError('Authentication required. Please log in again.');
-        } else {
-          setError(err.response?.data?.detail || 'Failed to load report details.');
+        if (!err.response && user?.id) {
+          const cached = loadOfflineUserData(user.id, `report_${id}`);
+          if (cached?.data?.test) {
+            setTest(cached.data.test);
+            setFarm(cached.data.farm || null);
+            setOfflineNotice(true);
+            setError(null);
+            return;
+          }
         }
+        setError(err.response?.data?.detail || t('error_occurred'));
       } finally {
         if (mounted) setLoading(false);
       }
     }
 
     loadReport();
-    return () => { mounted = false; };
-  }, [id]);
-
-  // ── Computed data ──
+    return () => {
+      mounted = false;
+    };
+  }, [id, user?.id, t]);
 
   const { healthScore, grade } = useMemo(() => {
     if (!test) return { healthScore: 0, grade: 'N/A' };
@@ -276,59 +252,47 @@ function SoilReportDetail() {
 
   const parameterRows = useMemo(() => {
     if (!test) return [];
-
     const keys = ['nitrogen', 'phosphorus', 'potassium', 'ph', 'organic_matter', 'moisture'];
     return keys.map((key) => {
       const val = test[key];
       const b = BENCHMARKS[key];
-      const assessment = assessParameter(key, val);
+      const unitStr = b?.unitKey ? t(b.unitKey) : '';
+      const assessment = assessParameter(key, val, t);
       return {
         key,
-        label: b?.label || key,
-        observed: val !== null && val !== undefined ? `${val}${b?.unit ? ' ' + b.unit : ''}` : '—',
+        label: b?.labelKey ? t(b.labelKey) : key,
+        observed: val !== null && val !== undefined ? `${val}${unitStr ? ' ' + unitStr : ''}` : '—',
         benchmark: b?.benchmarkText || '—',
         ...assessment,
       };
     });
-  }, [test]);
+  }, [test, t]);
 
-  const deficiencies = useMemo(() => {
-    return parameterRows.filter((r) => r.cssClass === 'poor' || r.cssClass === 'needs-attention');
-  }, [parameterRows]);
+  const deficiencies = useMemo(
+    () => parameterRows.filter((r) => r.cssClass === 'poor' || r.cssClass === 'needs-attention'),
+    [parameterRows]
+  );
 
   const topCrops = useMemo(() => {
     if (!test) return [];
     return getTopCrops(test, farm?.soil_type || null);
   }, [test, farm]);
 
-  // ── Overall Summary Text ──
-
   const overallSummary = useMemo(() => {
     if (!test) return '';
-
     const parts = [];
-
-    if (healthScore >= 80) {
-      parts.push('The soil is in excellent overall health with well-balanced nutrient levels. Continue current fertilization and organic matter management practices.');
-    } else if (healthScore >= 65) {
-      parts.push('The soil is in good condition overall, though minor nutrient adjustments may improve crop performance.');
-    } else if (healthScore >= 50) {
-      parts.push('The soil requires attention in several key nutrient areas. Targeted fertilizer applications and soil amendments are recommended before the next cropping cycle.');
-    } else {
-      parts.push('The soil is in critical condition with significant nutrient imbalances. Immediate corrective action is required to avoid crop failure and long-term soil degradation.');
-    }
+    if (healthScore >= 80) parts.push(t('rep_summary_excellent'));
+    else if (healthScore >= 65) parts.push(t('rep_summary_good'));
+    else if (healthScore >= 50) parts.push(t('rep_summary_attention'));
+    else parts.push(t('rep_summary_critical'));
 
     if (deficiencies.length > 0) {
-      const labels = deficiencies.map((d) => d.label);
-      parts.push(`Parameters requiring improvement: ${labels.join(', ')}.`);
+      parts.push(`${t('rep_summary_improve_prefix')} ${deficiencies.map((d) => d.label).join(', ')}.`);
     } else {
-      parts.push('All measured parameters are within the optimal benchmark range.');
+      parts.push(t('rep_summary_all_optimal'));
     }
-
     return parts.join(' ');
-  }, [test, healthScore, deficiencies]);
-
-  // ── Render ──
+  }, [test, healthScore, deficiencies, t]);
 
   if (loading) {
     return (
@@ -346,10 +310,14 @@ function SoilReportDetail() {
       <div className="page-container">
         <div className="empty-state-card" style={{ maxWidth: 500, margin: '60px auto' }}>
           <AlertTriangle size={40} className="empty-state-icon" style={{ color: 'var(--danger)' }} />
-          <h3>Report Unavailable</h3>
+          <h3>{t('error_occurred')}</h3>
           <p>{error}</p>
-          <button className="primary-btn inline-btn" onClick={() => navigate('/reports')} style={{ marginTop: 16 }}>
-            <ArrowLeft size={16} /> Back to Reports
+          <button
+            className="primary-btn inline-btn"
+            onClick={() => navigate('/reports')}
+            style={{ marginTop: 16 }}
+          >
+            <ArrowLeft size={16} /> {t('rep_back_reports')}
           </button>
         </div>
       </div>
@@ -358,71 +326,100 @@ function SoilReportDetail() {
 
   if (!test) return null;
 
-  const scoreColorClass = healthScore >= 80 ? 'text-healthy' : healthScore >= 50 ? 'text-warn' : 'text-danger';
+  const scoreColorClass =
+    healthScore >= 80 ? 'text-healthy' : healthScore >= 50 ? 'text-warn' : 'text-danger';
 
   return (
     <div className="page-container report-page-printable">
-      {/* Back Button & Header */}
+      {offlineNotice && (
+        <div className="pwa-offline-banner no-print" role="status">
+          {t('pwa_offline_cached_notice')}
+        </div>
+      )}
+
       <div className="page-header-flex no-print">
         <div className="page-title-group">
           <button
             className="back-nav-btn"
             onClick={() => navigate('/reports')}
-            title="Back to Reports"
+            title={t('rep_back_reports')}
           >
             <ArrowLeft size={20} />
           </button>
           <FileText size={26} className="title-icon" />
           <div>
-            <h1>Detailed Soil Report</h1>
+            <h1>{t('rep_detail_title')}</h1>
             <p className="subtitle">
-              Test #{test.id} — {new Date(test.tested_at).toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' })}
+              #{test.id} — {new Date(test.tested_at).toLocaleDateString()}
             </p>
           </div>
         </div>
 
-        <div className="report-action-buttons">
+        <div className="report-action-buttons" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <SpeakAdvisoryButton
+            text={[
+              `${farm?.farm_name || t('soil_report_label')} #${test.id}.`,
+              overallSummary,
+              ...(test.nutrient_deficiency?.recommended_actions || []).slice(0, 3),
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          />
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={async () => {
+              try {
+                await downloadAuthenticatedPdf(
+                  `/api/soil-tests/${test.id}/pdf`,
+                  `agrinex-soil-report-${test.id}.pdf`
+                );
+              } catch {
+                toast.error(t('pdf_download_error'));
+              }
+            }}
+          >
+            <Download size={16} /> {t('pdf_download_btn')}
+          </button>
           <button className="primary-btn header-action-btn" onClick={() => window.print()}>
-            <Printer size={16} /> Print / Save PDF
+            <Printer size={16} /> {t('rep_print_pdf')}
           </button>
         </div>
       </div>
 
-      {/* ═══ Report Sheet ═══ */}
       <div className="soil-report-sheet">
-
-        {/* Official Header */}
         <div className="report-doc-header">
           <div className="report-doc-brand">
             <div className="doc-logo-circle">
               <Award size={28} />
             </div>
             <div>
-              <h2>AgriNex Individual Soil Test Report</h2>
-              <p className="doc-tagline">Detailed Nutrient Analysis & Corrective Action Plan</p>
+              <h2>{t('rep_individual_title')}</h2>
+              <p className="doc-tagline">{t('rep_individual_tagline')}</p>
             </div>
           </div>
 
           <div className="report-meta-grid">
             <div>
-              <strong>Farmer Name:</strong> {user?.full_name || 'Farmer'}
+              <strong>{t('rep_farmer_name')}:</strong> {user?.full_name || t('farmer_fallback')}
             </div>
             <div>
-              <strong>Test Date:</strong> {new Date(test.tested_at).toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' })}
+              <strong>{t('rep_test_date')}:</strong> {new Date(test.tested_at).toLocaleDateString()}
             </div>
             <div>
-              <strong>Farm:</strong> {farm ? farm.farm_name : (test.farm_id ? `Farm #${test.farm_id}` : 'Not linked to any farm')}
+              <strong>{t('farm_name')}:</strong>{' '}
+              {farm ? farm.farm_name : test.farm_id ? `${t('field')} #${test.farm_id}` : t('no_farm_selected')}
             </div>
             <div>
-              <strong>Field:</strong> {farm?.field_name || '—'}
+              <strong>{t('field')}:</strong> {farm?.field_name || '—'}
             </div>
             <div>
-              <strong>Soil Type:</strong> {farm?.soil_type || 'Not specified'}
+              <strong>{t('soil_type')}:</strong> {farm?.soil_type || t('not_specified')}
             </div>
             <div>
-              <strong>Health Status:</strong>{' '}
+              <strong>{t('status')}:</strong>{' '}
               <span className={`status ${test.status?.toLowerCase().replace(' ', '-')}`}>
-                {test.status}
+                {t(test.status?.toLowerCase().replace(' ', '_')) || test.status}
               </span>
             </div>
           </div>
@@ -431,36 +428,44 @@ function SoilReportDetail() {
         {/* Score & Health Banner */}
         <div className="report-score-banner">
           <div className="score-block">
-            <span className="score-super">Soil Health Index</span>
+            <span className="score-super">{t('rep_health_index')}</span>
             <div className="score-main-val">
               <span className={`big-num ${scoreColorClass}`}>{healthScore}</span>
               <span className="max-num">/ 100</span>
             </div>
-            <span className="score-grade-tag">Rating: {grade}</span>
+            <span className="score-grade-tag">
+              {t('rep_rating')}: {grade}
+            </span>
           </div>
 
           <div className="score-details-list">
             <div className="score-stat-cell">
-              <span className="cell-label">Soil pH</span>
+              <span className="cell-label">{t('soil_ph')}</span>
               <span className={`cell-val ${test.ph >= 6.5 && test.ph <= 7.5 ? 'text-healthy' : 'text-warn'}`}>
                 {test.ph}
               </span>
-              <span className="cell-hint">Ideal: 6.5 – 7.5</span>
+              <span className="cell-hint">{t('rep_ideal_ph')}</span>
             </div>
             <div className="score-stat-cell">
-              <span className="cell-label">Nitrogen (N)</span>
-              <span className="cell-val">{test.nitrogen} mg/kg</span>
-              <span className="cell-hint">Target: 140+</span>
+              <span className="cell-label">{t('nitrogen')}</span>
+              <span className="cell-val">
+                {test.nitrogen} {t('mg_kg')}
+              </span>
+              <span className="cell-hint">{t('rep_target_140')}</span>
             </div>
             <div className="score-stat-cell">
-              <span className="cell-label">Phosphorus (P)</span>
-              <span className="cell-val">{test.phosphorus} mg/kg</span>
-              <span className="cell-hint">Target: 35+</span>
+              <span className="cell-label">{t('phosphorus')}</span>
+              <span className="cell-val">
+                {test.phosphorus} {t('mg_kg')}
+              </span>
+              <span className="cell-hint">{t('rep_target_35')}</span>
             </div>
             <div className="score-stat-cell">
-              <span className="cell-label">Potassium (K)</span>
-              <span className="cell-val">{test.potassium} mg/kg</span>
-              <span className="cell-hint">Target: 150+</span>
+              <span className="cell-label">{t('potassium')}</span>
+              <span className="cell-val">
+                {test.potassium} {t('mg_kg')}
+              </span>
+              <span className="cell-hint">{t('rep_target_150')}</span>
             </div>
           </div>
         </div>
@@ -468,45 +473,45 @@ function SoilReportDetail() {
         {/* Overall Summary */}
         <div className="report-section-box">
           <h3 className="report-box-title">
-            <Leaf size={18} /> Overall Soil Health Summary
+            <Leaf size={18} /> {t('rep_overall_summary_title')}
           </h3>
           <div className="report-summary-text">
             <p>{overallSummary}</p>
             {test.notes && (
               <div className="report-notes-block">
-                <strong>Farmer's Notes:</strong> {test.notes}
+                <strong>{t('rep_farmer_notes')}:</strong> {test.notes}
               </div>
             )}
           </div>
         </div>
 
-        {/* ═══ Detailed Nutrient Analysis Table ═══ */}
+        {/* Detailed Nutrient Table */}
         <div className="report-section-box">
           <h3 className="report-box-title">
-            <Activity size={18} /> Detailed Nutrient Analysis
+            <Activity size={18} /> {t('rep_detailed_table_title')}
           </h3>
 
           <div className="table-container">
             <table>
               <thead>
                 <tr>
-                  <th>NUTRIENT / PARAMETER</th>
-                  <th>OBSERVED AVERAGE</th>
-                  <th>OPTIMAL BENCHMARK</th>
-                  <th>STATUS ASSESSMENT</th>
-                  <th>CORRECTION ACTION</th>
+                  <th>{t('rep_col_param')}</th>
+                  <th>{t('rep_col_observed')}</th>
+                  <th>{t('rep_col_benchmark')}</th>
+                  <th>{t('rep_col_status')}</th>
+                  <th>{t('rep_col_action')}</th>
                 </tr>
               </thead>
               <tbody>
                 {parameterRows.map((row) => (
                   <tr key={row.key}>
-                    <td><strong>{row.label}</strong></td>
+                    <td>
+                      <strong>{row.label}</strong>
+                    </td>
                     <td>{row.observed}</td>
                     <td>{row.benchmark}</td>
                     <td>
-                      <span className={`status ${row.cssClass}`}>
-                        {row.status}
-                      </span>
+                      <span className={`status ${row.cssClass}`}>{row.status}</span>
                     </td>
                     <td className="correction-cell">{row.correction}</td>
                   </tr>
@@ -516,7 +521,7 @@ function SoilReportDetail() {
           </div>
         </div>
 
-        {/* ═══ AI Nutrient Deficiency Prediction (Gradient Boosting) ═══ */}
+        {/* AI Nutrient Deficiency Prediction */}
         {test.nutrient_deficiency && (
           <>
             <NutrientDeficiencyCard
@@ -535,7 +540,7 @@ function SoilReportDetail() {
           </>
         )}
 
-        {/* ═══ AI Model Insights (Hybrid Fusion + Grad-CAM + SHAP) ═══ */}
+        {/* AI Model Insights */}
         <AiModelInsights
           soilTestId={test.id}
           soilImageId={test.soil_image_id || null}
@@ -550,11 +555,11 @@ function SoilReportDetail() {
           }}
         />
 
-        {/* ═══ Deficiencies & Key Findings ═══ */}
+        {/* Deficiencies */}
         {deficiencies.length > 0 && (
           <div className="report-section-box">
             <h3 className="report-box-title">
-              <AlertTriangle size={18} /> Nutrient Deficiencies & Key Findings
+              <AlertTriangle size={18} /> {t('rep_deficiencies_title')}
             </h3>
             <div className="deficiency-cards-row">
               {deficiencies.map((d) => (
@@ -571,38 +576,41 @@ function SoilReportDetail() {
           </div>
         )}
 
-        {/* ═══ Crop Suitability ═══ */}
+        {/* Crop Suitability */}
         <div className="report-section-box">
           <h3 className="report-box-title">
-            <Sprout size={18} /> Crop Suitability Based on This Test
+            <Sprout size={18} /> {t('rep_crop_suitability_title')}
           </h3>
           <div className="report-crop-grid">
             {topCrops.map((crop) => (
               <div key={crop.id} className="report-crop-chip">
-                <div className="crop-chip-name">{crop.nameEn}</div>
-                <div className={`crop-chip-score ${crop.score >= 80 ? 'high-match' : crop.score >= 60 ? 'medium-match' : 'low-match'}`}>
+                <div className="crop-chip-name">{t(`crop_${crop.id}`)}</div>
+                <div
+                  className={`crop-chip-score ${
+                    crop.score >= 80 ? 'high-match' : crop.score >= 60 ? 'medium-match' : 'low-match'
+                  }`}
+                >
                   {crop.score}%
                 </div>
               </div>
             ))}
           </div>
           <p className="text-muted" style={{ marginTop: 10, fontSize: 12 }}>
-            Scores reflect compatibility between this soil test's nutrient levels, pH, and each crop's minimum requirements.
-            Visit the <strong>Crop Advisory</strong> page for detailed recommendations and fertilizer schedules.
+            {t('rep_crop_suitability_note')}
           </p>
         </div>
 
-        {/* ═══ Soil Improvement Recommendations ═══ */}
+        {/* Improvement Recommendations */}
         <div className="report-section-box">
           <h3 className="report-box-title">
-            <TrendingUp size={18} /> Soil Improvement Recommendations
+            <TrendingUp size={18} /> {t('rep_improvement_recs_title')}
           </h3>
           <div className="improvement-recs-list">
             {test.ph < 6.5 && (
               <div className="improvement-rec-item">
                 <CheckCircle2 size={16} className="rec-icon" />
                 <div>
-                  <strong>Liming:</strong> Apply 200–400 kg Agricultural Lime (CaCO3) per acre 3–4 weeks before sowing to neutralize soil acidity.
+                  <strong>{t('soil_ph')}:</strong> {t('rep_action_lime')}
                 </div>
               </div>
             )}
@@ -610,7 +618,7 @@ function SoilReportDetail() {
               <div className="improvement-rec-item">
                 <CheckCircle2 size={16} className="rec-icon" />
                 <div>
-                  <strong>Gypsum Application:</strong> Apply 250 kg Gypsum + 2–3 tonnes organic compost per acre to manage alkalinity.
+                  <strong>{t('soil_ph')}:</strong> {t('rep_action_gypsum')}
                 </div>
               </div>
             )}
@@ -618,7 +626,7 @@ function SoilReportDetail() {
               <div className="improvement-rec-item">
                 <CheckCircle2 size={16} className="rec-icon" />
                 <div>
-                  <strong>Nitrogen Boost:</strong> Apply Neem-Coated Urea in 2–3 split doses. Integrate green manuring with Dhaincha or Sunhemp.
+                  <strong>{t('nitrogen')}:</strong> {t('rep_action_urea')}
                 </div>
               </div>
             )}
@@ -626,7 +634,7 @@ function SoilReportDetail() {
               <div className="improvement-rec-item">
                 <CheckCircle2 size={16} className="rec-icon" />
                 <div>
-                  <strong>Phosphorus Supplementation:</strong> Apply 50 kg DAP or 100 kg SSP per acre at the basal stage. Use PSB culture.
+                  <strong>{t('phosphorus')}:</strong> {t('rep_action_phosphate')}
                 </div>
               </div>
             )}
@@ -634,47 +642,58 @@ function SoilReportDetail() {
               <div className="improvement-rec-item">
                 <CheckCircle2 size={16} className="rec-icon" />
                 <div>
-                  <strong>Potash Application:</strong> Apply 25–35 kg Muriate of Potash (MOP) per acre to boost crop drought resistance.
+                  <strong>{t('potassium')}:</strong> {t('rep_action_potash')}
                 </div>
               </div>
             )}
-            {(test.organic_matter !== null && test.organic_matter < 2.5) && (
+            {test.organic_matter !== null && test.organic_matter < 2.5 && (
               <div className="improvement-rec-item">
                 <CheckCircle2 size={16} className="rec-icon" />
                 <div>
-                  <strong>Organic Matter:</strong> Incorporate 4–5 tonnes well-rotted FYM or 1.5 tonnes vermicompost per acre. Consider cover cropping.
+                  <strong>{t('organic_matter')}:</strong> {t('rep_action_fym')}
                 </div>
               </div>
             )}
-            {(test.moisture !== null && test.moisture < 20) && (
+            {test.moisture !== null && test.moisture < 20 && (
               <div className="improvement-rec-item">
                 <CheckCircle2 size={16} className="rec-icon" />
                 <div>
-                  <strong>Moisture Management:</strong> Increase irrigation frequency and apply organic mulch (4–6 cm layer) to reduce evaporation.
+                  <strong>{t('moisture')}:</strong> {t('rep_action_mulch')}
                 </div>
               </div>
             )}
             {deficiencies.length === 0 && (
               <div className="improvement-rec-item">
                 <CheckCircle2 size={16} className="rec-icon" />
-                <div>
-                  <strong>Maintenance:</strong> All parameters are within acceptable ranges. Continue current soil management, organic mulching, and balanced fertilizer dosing.
-                </div>
+                <div>{t('rep_summary_all_optimal')}</div>
               </div>
             )}
           </div>
         </div>
 
-        {/* Official Certification Signature Block */}
+        {/* Interactive Fertilizer Dosage & Stage-wise Schedule */}
+        <div className="no-print">
+          <FertilizerSchedulePanel
+            soilTest={test}
+            soilTestId={test.id}
+            farmId={test.farm_id}
+            defaultAreaAcres={farm?.area}
+            soilType={farm?.soil_type}
+            compact
+          />
+        </div>
+
         <div className="report-signature-block">
           <div>
-            <p className="sig-title">System Verified By:</p>
-            <p className="sig-name">AgriNex Digital Soil Testing Platform</p>
-            <span className="sig-id">Report ID: AGX-{test.id}-{new Date(test.tested_at).getFullYear()}</span>
+            <p className="sig-title">{t('rep_sig_verified_by')}:</p>
+            <p className="sig-name">{t('rep_sig_platform')}</p>
+            <span className="sig-id">
+              Report ID: AGX-{test.id}-{new Date(test.tested_at).getFullYear()}
+            </span>
           </div>
           <div className="sig-box">
             <div className="sig-line"></div>
-            <p className="sig-title">Certified Soil Analyst Signature</p>
+            <p className="sig-title">{t('rep_sig_analyst')}</p>
           </div>
         </div>
       </div>

@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Camera, SwitchCamera, RotateCcw, Check, X, AlertCircle, RefreshCw } from 'lucide-react';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage } from '../context/useLanguage';
 
 export default function CameraCapture({ onPhotoSelected, onClose }) {
   const { t } = useLanguage();
@@ -132,16 +132,13 @@ export default function CameraCapture({ onPhotoSelected, onClose }) {
         setLoading(false);
 
         if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-          setError(
-            t('camera_permission_denied') ||
-              'Camera permission was denied. Please allow camera access in your browser settings.'
-          );
+          setError(t('camera_err_denied'));
         } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-          setError(t('camera_not_found') || 'No camera device found on this system.');
+          setError(t('camera_err_not_found'));
         } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
-          setError(t('camera_in_use') || 'Camera is in use by another application or blocked.');
+          setError(t('camera_err_in_use'));
         } else {
-          setError(err.message || 'Unable to access camera.');
+          setError(err.message || t('camera_err_access'));
         }
       }
     },
@@ -150,7 +147,10 @@ export default function CameraCapture({ onPhotoSelected, onClose }) {
 
   // Initialize camera on mount
   useEffect(() => {
-    startCamera();
+    const id = setTimeout(() => {
+      startCamera();
+    }, 0);
+    return () => clearTimeout(id);
   }, [startCamera]);
 
   // Switch between front and rear cameras (or cycle available video devices)
@@ -202,7 +202,7 @@ export default function CameraCapture({ onPhotoSelected, onClose }) {
         (blob) => {
           setIsCapturing(false);
           if (!blob) {
-            setError('Failed to capture frame from camera.');
+            setError(t('camera_err_capture_frame'));
             return;
           }
 
@@ -228,7 +228,7 @@ export default function CameraCapture({ onPhotoSelected, onClose }) {
     } catch (e) {
       console.error('Capture photo error:', e);
       setIsCapturing(false);
-      setError('An error occurred during photo capture.');
+      setError(t('camera_err_capture_generic'));
     }
   };
 
@@ -269,7 +269,7 @@ export default function CameraCapture({ onPhotoSelected, onClose }) {
               >
                 {videoDevices.map((dev, idx) => (
                   <option key={dev.deviceId || idx} value={dev.deviceId}>
-                    {dev.label || `Camera ${idx + 1}`}
+                    {dev.label || `${t('camera_device_label')} ${idx + 1}`}
                   </option>
                 ))}
               </select>
@@ -307,7 +307,7 @@ export default function CameraCapture({ onPhotoSelected, onClose }) {
         {error ? (
           <div className="camera-error-state">
             <AlertCircle size={44} className="camera-error-icon" />
-            <h4>Camera Unavailable</h4>
+            <h4>{t('camera_unavailable')}</h4>
             <p className="camera-error-msg">{error}</p>
             <div className="camera-error-actions">
               <button
@@ -315,7 +315,7 @@ export default function CameraCapture({ onPhotoSelected, onClose }) {
                 className="primary-btn inline-btn"
                 onClick={() => startCamera(currentDeviceId, facingMode)}
               >
-                <RefreshCw size={15} /> Retry Camera
+                <RefreshCw size={15} /> {t('camera_retry')}
               </button>
               <button
                 type="button"
@@ -325,14 +325,14 @@ export default function CameraCapture({ onPhotoSelected, onClose }) {
                   if (onClose) onClose();
                 }}
               >
-                Switch to File Upload
+                {t('camera_switch_upload')}
               </button>
             </div>
           </div>
         ) : capturedPreview ? (
           /* Captured Preview Mode */
           <div className="captured-preview-wrapper">
-            <img src={capturedPreview} alt="Captured Soil" className="captured-preview-img" />
+            <img src={capturedPreview} alt={t('camera_alt_captured')} className="captured-preview-img" />
             <div className="captured-meta-badge">
               <span>
                 {capturedBlob?.file?.name} •{' '}
@@ -346,7 +346,7 @@ export default function CameraCapture({ onPhotoSelected, onClose }) {
             {loading && (
               <div className="camera-loading-overlay">
                 <div className="spinner"></div>
-                <p>Initializing camera...</p>
+                <p>{t('camera_initializing')}</p>
               </div>
             )}
             <video
@@ -367,7 +367,7 @@ export default function CameraCapture({ onPhotoSelected, onClose }) {
             </div>
 
             <div className="live-indicator-badge">
-              <span className="live-dot"></span> LIVE
+              <span className="live-dot"></span> {t('camera_live')}
             </div>
           </div>
         )}

@@ -57,6 +57,27 @@ def run_e2e_test():
     print("\n" + "=" * 70)
     print("AGRINEX END-TO-END VERIFICATION: DATABASE, STORAGE, ML & SECURITY")
     print("=" * 70)
+    created_emails = []
+    uploaded_disk_paths = []
+    try:
+        _run_e2e_test_body(created_emails, uploaded_disk_paths)
+    finally:
+        for p in uploaded_disk_paths:
+            if p and os.path.isfile(p):
+                os.remove(p)
+        if created_emails:
+            db = SessionLocal()
+            try:
+                for em in created_emails:
+                    u = db.query(User).filter(User.email == em).first()
+                    if u:
+                        db.delete(u)
+                db.commit()
+            finally:
+                db.close()
+
+
+def _run_e2e_test_body(created_emails, uploaded_disk_paths):
 
     # ── 1. Direct PostgreSQL Connectivity & Views Verification ──────────────
     print("\n[Step 1] Verifying PostgreSQL Connection & Updatable Views...")
@@ -93,6 +114,7 @@ def run_e2e_test():
         "language_preference": "gu",
     }, follow_redirects=False)
     assert reg_res.status_code == 201, f"Signup failed: {reg_res.text}"
+    created_emails.append(email1)
     farmer1_id = reg_res.json()["user"]["id"]
     token1 = reg_res.json()["token"]
     print(f" -> Farmer 1 registered (ID: {farmer1_id}, Name: Ramesh Patel)")
@@ -133,22 +155,21 @@ def run_e2e_test():
     assert upload_res.status_code == 201, f"Upload failed: {upload_res.text}"
     img_data = upload_res.json()
     image_id = img_data["id"]
-    stored_path = img_data["file_path"]
-    print(f" -> Upload API response: Image ID {image_id}")
-    print(f" -> Stored file path: {stored_path}")
+    assert img_data.get("file_path") is None, "Sensitive internal file_path must be redacted from public API JSON"
+    assert img_data.get("processed_path") is None, "Sensitive internal processed_path must be redacted"
+    assert img_data.get("file_url") == f"/api/images/{image_id}/file"
+    assert img_data.get("file_available") is True
+    print(f" -> Upload API response: Image ID {image_id} (paths redacted cleanly)")
 
-    # Verify physical file existence
-    assert os.path.exists(stored_path), f"File does not exist on disk at {stored_path}"
-    assert os.path.getsize(stored_path) == len(img_bytes)
-    print(" -> Physical file verified on server disk.")
-
-    # Verify direct PostgreSQL query on `images` and `soil_images`
+    # Verify direct PostgreSQL query on `images` and track disk path for cleanup only
     with engine.connect() as conn:
         row = conn.execute(text(f"SELECT id, user_id, farm_id, original_filename, stored_filename, file_path FROM images WHERE id = {image_id};")).fetchone()
         assert row is not None, f"Image {image_id} not found in PostgreSQL images table/view!"
         assert row[1] == farmer1_id, f"user_id mismatch: expected {farmer1_id}, got {row[1]}"
         assert row[2] == farm1_id, f"farm_id mismatch: expected {farm1_id}, got {row[2]}"
-        print(f" -> PostgreSQL 'images' table record verified: ID={row[0]}, Farm={row[2]}, Filename={row[3]}")
+        uploaded_disk_paths.append(row[5])
+        assert row[5] and os.path.exists(row[5]), f"Physical file missing on server disk at {row[5]}"
+        print(f" -> PostgreSQL 'images' table & disk storage verified: ID={row[0]}, Farm={row[2]}, Filename={row[3]}")
 
     # ── 5. AI Soil Analysis & Persistent Storage in 'analysis' Table ────────
     print("\n[Step 5] Verifying AI Analysis in 'analysis' Table...")
@@ -182,11 +203,14 @@ def run_e2e_test():
     assert matched_img["latest_analysis"]["predicted_soil_type"] == pred_soil
     print(" -> Persistent retrieval confirmed: image and analysis loaded correctly.")
 
-    # Verify secure file serving (how frontend <img> renders it)
-    file_serve_res = client.get(f"/api/images/{image_id}/file?token={token1}")
+    # Verify secure file serving via Authorization Bearer header (and check private Cache-Control)
+    file_serve_res = client.get(f"/api/images/{image_id}/file", headers=headers1)
     assert file_serve_res.status_code == 200
     assert file_serve_res.headers["content-type"] == "image/jpeg"
-    print(" -> File serving endpoint (/file?token=...) returned 200 OK with correct MIME type.")
+    assert "no-store" in (file_serve_res.headers.get("cache-control") or "")
+    with Image.open(io.BytesIO(file_serve_res.content)) as dl_img:
+        dl_img.verify()
+    print(" -> File serving endpoint (/file with Bearer token) returned 200 OK with valid JPEG bytes.")
 
     # ── 7. Farmer Re-Login Persistence ────────────────────────────────────
     print("\n[Step 7] Simulating Farmer Logout and Re-Login...")
@@ -216,6 +240,7 @@ def run_e2e_test():
         "password": pwd2,
     })
     assert reg2_res.status_code == 201
+    created_emails.append(email2)
     farmer2_id = reg2_res.json()["user"]["id"]
     token2 = reg2_res.json()["token"]
     headers2 = {"Authorization": f"Bearer {token2}"}

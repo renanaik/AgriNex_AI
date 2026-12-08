@@ -1,11 +1,13 @@
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from config import UPLOAD_DIR, SOIL_IMAGES_DIR, PROCESSED_DIR
+from config import UPLOAD_DIR, SOIL_IMAGES_DIR, PROCESSED_DIR, ALLOWED_ORIGINS
 from database import engine, Base
+from i18n_ai import localize_error_detail
 from routers.auth_router import router as auth_router
 from routers.farm_router import router as farm_router
 from routers.soil_test_router import router as soil_test_router
@@ -45,10 +47,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS middleware — allow the Vite dev server
+# CORS middleware — configured via ALLOWED_ORIGINS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -64,6 +66,22 @@ app.include_router(advisory_router)
 app.include_router(explainability_fusion_router)
 
 
+@app.exception_handler(HTTPException)
+async def localized_http_exception_handler(request: Request, exc: HTTPException):
+    lang = request.headers.get("X-Language")
+    localized_detail = localize_error_detail(exc.detail, lang)
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": localized_detail},
+        headers=exc.headers,
+    )
+
+
 @app.get("/")
 def root():
     return {"message": "AgriNex Soil Health API"}
+
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok", "service": "agrinex-api"}

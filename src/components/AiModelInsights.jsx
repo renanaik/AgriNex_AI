@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -15,8 +15,8 @@ import {
   TestTube,
 } from 'lucide-react';
 import api from '../api/axios';
-import { useAuth } from '../context/AuthContext';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage } from '../context/useLanguage';
+import AuthenticatedImage from './AuthenticatedImage';
 
 const NUTRIENT_CATEGORY_KEYS = {
   'No major nutrient deficiency': 'nd_cat_none',
@@ -57,7 +57,6 @@ function AiModelInsights({
   farmImages = null,
 }) {
   const { t, language } = useLanguage();
-  const { token } = useAuth();
 
   const [fetchedFarmImages, setFetchedFarmImages] = useState([]);
   const [selectedFarmImageId, setSelectedFarmImageId] = useState('');
@@ -65,18 +64,18 @@ function AiModelInsights({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [showTechDetails, setShowTechDetails] = useState(false);
-  const [origImgFailed, setOrigImgFailed] = useState(false);
 
   // Reset user image override whenever parent input entity changes
   useEffect(() => {
-    setSelectedFarmImageId('');
-    setOrigImgFailed(false);
+    Promise.resolve().then(() => {
+      setSelectedFarmImageId('');
+    });
   }, [soilImageId, soilTestId, farmId]);
 
   // Optionally list farm photos when parent did not specify a soilImageId
   useEffect(() => {
     if (soilImageId || !farmId || Array.isArray(farmImages)) {
-      setFetchedFarmImages([]);
+      Promise.resolve().then(() => setFetchedFarmImages([]));
       return undefined;
     }
 
@@ -129,15 +128,20 @@ function AiModelInsights({
 
   useEffect(() => {
     if (!activeImageId && !soilTestId && !normalizedInlineReadings) {
-      setData(null);
-      setError(null);
+      Promise.resolve().then(() => {
+        setData(null);
+        setError(null);
+      });
       return undefined;
     }
 
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setOrigImgFailed(false);
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        setLoading(true);
+        setError(null);
+      }
+    });
 
     const requestBody = {
       farm_id: farmId ? Number(farmId) : null,
@@ -188,17 +192,32 @@ function AiModelInsights({
 
   const getLocalizedSoilTitle = (payload) => {
     if (!payload) return '';
+    const langKey = `name_${language}`;
+    if (payload.soil_info?.[langKey]) {
+      return payload.soil_info[langKey];
+    }
     if (language === 'gu' && payload.soil_info?.name_gu) {
       return payload.soil_info.name_gu;
     }
     return payload.predicted_soil_name || payload.predicted_soil_type?.replace('_', ' ') || '';
   };
 
-  const getOriginalImageSrc = (imgId, imageVersionUsed) => {
-    const baseUrl = (api.defaults.baseURL || 'http://localhost:8000').replace(/\/$/, '');
-    const authToken = token || localStorage.getItem('token') || '';
+  const getLocalizedHealthTier = (tier) => {
+    const map = {
+      Healthy: 'healthy',
+      Moderate: 'moderate',
+      'Needs Attention': 'needs_attention',
+      Critical: 'critical',
+      Poor: 'poor',
+      'Visual Screening Only': 'visual_screening_only',
+    };
+    const key = map[tier];
+    return key ? t(key) : tier || t('ai_attention_tier');
+  };
+
+  const getOriginalImagePath = (imgId, imageVersionUsed) => {
     const endpoint = imageVersionUsed === 'processed' ? 'processed' : 'file';
-    return `${baseUrl}/api/images/${imgId}/${endpoint}?token=${encodeURIComponent(authToken)}`;
+    return `/api/images/${imgId}/${endpoint}`;
   };
 
   const gradcam = data?.gradcam || null;
@@ -332,7 +351,7 @@ function AiModelInsights({
                 <span className="ai-tile-label">
                   <CheckCircle2 size={14} /> {t('ai_insights_combined_assessment')}
                 </span>
-                <div className="ai-tile-value">{fused?.overall_health_tier || 'Attention'}</div>
+                <div className="ai-tile-value">{getLocalizedHealthTier(fused?.overall_health_tier)}</div>
                 <p className="ai-tile-summary">{fused?.summary}</p>
               </div>
             </div>
@@ -359,17 +378,12 @@ function AiModelInsights({
                 <>
                   <div className="ai-gradcam-pair">
                     <figure className="ai-gradcam-frame">
-                      {!origImgFailed ? (
-                        <img
-                          src={getOriginalImageSrc(gradcam.soil_image_id, gradcam.image_version_used)}
-                          alt={t('ai_insights_original_img')}
-                          onError={() => setOrigImgFailed(true)}
-                        />
-                      ) : (
-                        <div className="ai-img-fallback">
-                          <ImageIcon size={24} />
-                        </div>
-                      )}
+                      <AuthenticatedImage
+                        srcPath={getOriginalImagePath(gradcam.soil_image_id, gradcam.image_version_used)}
+                        alt={t('ai_insights_original_img')}
+                        className="ai-img-auth"
+                        fallbackText={t('image_file_unavailable')}
+                      />
                       <figcaption>{t('ai_insights_original_img')}</figcaption>
                     </figure>
 

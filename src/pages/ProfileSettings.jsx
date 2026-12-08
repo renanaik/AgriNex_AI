@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Settings, User, Mail, Phone, Globe, LogOut, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useAuth } from '../context/AuthContext';
-import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/useAuth';
+import { useLanguage } from '../context/useLanguage';
 
 function ProfileSettings() {
   const { user, updateProfile, logout } = useAuth();
@@ -17,10 +17,12 @@ function ProfileSettings() {
 
   useEffect(() => {
     if (user) {
-      setFormData({
-        full_name: user.full_name || '',
-        phone: user.phone || '',
-        language_preference: user.language_preference || language || 'en',
+      Promise.resolve().then(() => {
+        setFormData({
+          full_name: user.full_name || '',
+          phone: user.phone || '',
+          language_preference: user.language_preference || language || 'en',
+        });
       });
     }
   }, [user, language]);
@@ -111,7 +113,7 @@ function ProfileSettings() {
                   className="form-control"
                 />
               </div>
-              <span className="field-hint">Email address cannot be changed.</span>
+              <span className="field-hint">{t('email_immutable_hint')}</span>
             </div>
 
             <div className="form-group">
@@ -164,17 +166,17 @@ function ProfileSettings() {
         </div>
 
         <div className="account-actions-card">
-          <h3>Account Security</h3>
+          <h3>{t('account_security')}</h3>
           <p className="account-security-desc">
-            Your soil tests, field records, and images are strictly isolated to your account.
+            {t('account_security_desc')}
           </p>
           <div className="account-meta-box">
             <p>
-              <strong>Account ID:</strong> #{user?.id}
+              <strong>{t('account_id')}:</strong> #{user?.id}
             </p>
             <p>
-              <strong>Member since:</strong>{' '}
-              {user?.created_at ? new Date(user.created_at).toLocaleDateString() : 'Active'}
+              <strong>{t('member_since')}:</strong>{' '}
+              {user?.created_at ? new Date(user.created_at).toLocaleDateString() : t('status_active')}
             </p>
           </div>
           <button className="danger-btn logout-action-btn" onClick={logout}>

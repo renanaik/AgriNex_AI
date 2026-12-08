@@ -1,11 +1,11 @@
-import { createContext, useContext, useState, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import en from '../i18n/en.json';
 import gu from '../i18n/gu.json';
 import hi from '../i18n/hi.json';
 import kn from '../i18n/kn.json';
+import { LanguageContext } from './useLanguage';
 
 const translations = { en, gu, hi, kn };
-const LanguageContext = createContext(null);
 
 export function LanguageProvider({ children }) {
   const [language, setLanguage] = useState(() => {
@@ -15,15 +15,21 @@ export function LanguageProvider({ children }) {
 
   const t = useCallback((key) => {
     const keys = key.split('.');
-    let value = translations[language] || translations.en;
-    for (const k of keys) {
-      if (value && typeof value === 'object') {
-        value = value[k];
-      } else {
-        return key;
+    const resolveFrom = (dict) => {
+      let cur = dict;
+      for (const k of keys) {
+        if (cur && typeof cur === 'object') {
+          cur = cur[k];
+        } else {
+          return undefined;
+        }
       }
-    }
-    return value || key;
+      return cur;
+    };
+    const localized = resolveFrom(translations[language]);
+    if (localized !== undefined && localized !== '') return localized;
+    const fallbackEn = resolveFrom(translations.en);
+    return fallbackEn !== undefined && fallbackEn !== '' ? fallbackEn : key;
   }, [language]);
 
   const switchLanguage = (lang) => {
@@ -37,10 +43,4 @@ export function LanguageProvider({ children }) {
       {children}
     </LanguageContext.Provider>
   );
-}
-
-export function useLanguage() {
-  const context = useContext(LanguageContext);
-  if (!context) throw new Error('useLanguage must be used within LanguageProvider');
-  return context;
 }

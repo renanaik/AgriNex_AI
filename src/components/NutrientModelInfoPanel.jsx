@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Cpu, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage } from '../context/useLanguage';
 import api from '../api/axios';
 
 function NutrientModelInfoPanel() {
@@ -71,7 +71,7 @@ function NutrientModelInfoPanel() {
                 <div className="nd-info-item">
                   <span className="nd-info-k">{t('nd_algorithm_label')}</span>
                   <strong>GradientBoostingClassifier (scikit-learn)</strong>
-                  <small>Version: {info.model_version} • Status: {t('nd_model_active')}</small>
+                  <small>{t('nd_version_label')}: {info.model_version} • {t('nd_status_label')}: {t('nd_model_active')}</small>
                 </div>
                 <div className="nd-info-item">
                   <span className="nd-info-k">{t('nd_benchmark_metrics_label')}</span>
@@ -79,7 +79,7 @@ function NutrientModelInfoPanel() {
                     {(ev.accuracy * 100).toFixed(2)}% ({t('nd_synthetic_eval_tag')})
                   </strong>
                   <small>
-                    Macro F1: {ev.macro_f1} • Train/Test: {ds.train_samples}/{ds.test_samples}
+                    Macro F1: {ev.macro_f1} • {t('nd_train_test_label')}: {ds.train_samples}/{ds.test_samples}
                   </small>
                 </div>
               </div>
@@ -87,10 +87,7 @@ function NutrientModelInfoPanel() {
               <div className="nd-info-lists">
                 <div>
                   <strong>{t('nd_input_features_label')} (6):</strong>
-                  <p>
-                    Nitrogen (mg/kg), Phosphorus (mg/kg), Potassium (mg/kg), Soil pH, Organic Matter
-                    (%), Moisture (%)
-                  </p>
+                  <p>{t('nd_input_features_desc')}</p>
                 </div>
                 <div>
                   <strong>{t('nd_prediction_categories_label')} (5):</strong>

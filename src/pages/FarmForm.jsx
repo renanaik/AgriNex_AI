@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { TreePine, ArrowLeft } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage } from '../context/useLanguage';
 import api from '../api/axios';
 
 const SOIL_TYPES = ['clay', 'sandy', 'loamy', 'silt', 'peaty', 'chalky'];
@@ -40,12 +40,12 @@ function FarmForm() {
           });
         })
         .catch((err) => {
-          toast.error(err.response?.data?.detail || 'Failed to load farm details');
+          toast.error(err.response?.data?.detail || t('err_load_farm_details'));
           navigate('/farms');
         })
         .finally(() => setLoading(false));
     }
-  }, [id, isEdit, navigate]);
+  }, [id, isEdit, navigate, t]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -63,7 +63,7 @@ function FarmForm() {
     if (formData.area !== '') {
       const a = parseFloat(formData.area);
       if (isNaN(a) || a < 0) {
-        newErrors.area = 'Area must be a positive number';
+        newErrors.area = t('err_area_positive');
       }
     }
     setErrors(newErrors);
@@ -73,7 +73,7 @@ function FarmForm() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) {
-      toast.error('Please fix the errors in the form.');
+      toast.error(t('err_fix_form'));
       return;
     }
 
@@ -141,7 +141,7 @@ function FarmForm() {
                 required
                 value={formData.farm_name}
                 onChange={handleChange}
-                placeholder="e.g. Green Valley Farm"
+                placeholder={t('placeholder_farm_name')}
                 className="form-control"
               />
               {errors.farm_name && <span className="error-message">{errors.farm_name}</span>}
@@ -155,7 +155,7 @@ function FarmForm() {
                 name="field_name"
                 value={formData.field_name}
                 onChange={handleChange}
-                placeholder="e.g. North Parcel #2"
+                placeholder={t('placeholder_field_name')}
                 className="form-control"
               />
             </div>
@@ -168,7 +168,7 @@ function FarmForm() {
                 name="location"
                 value={formData.location}
                 onChange={handleChange}
-                placeholder="e.g. Anand, Gujarat"
+                placeholder={t('placeholder_location')}
                 className="form-control"
               />
             </div>

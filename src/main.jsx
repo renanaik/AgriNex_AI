@@ -7,6 +7,14 @@ import { LanguageProvider } from './context/LanguageContext';
 import './index.css';
 import App from './App.jsx';
 
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // Service worker registration skipped if blocked in dev/private contexts
+    });
+  });
+}
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>

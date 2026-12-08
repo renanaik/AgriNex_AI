@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Upload,
   Camera,
@@ -14,7 +14,6 @@ import {
   TestTube,
   Filter,
   ImageOff,
-  Sprout,
   Eye,
   Calendar,
   Download,
@@ -29,12 +28,12 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useLanguage } from '../context/LanguageContext';
-import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/useLanguage';
 import api from '../api/axios';
 import CameraCapture from '../components/CameraCapture';
 import SoilImprovementSection from '../components/SoilImprovementSection';
 import AiModelInsights from '../components/AiModelInsights';
+import AuthenticatedImage from '../components/AuthenticatedImage';
 
 const ALLOWED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB
@@ -61,7 +60,6 @@ function hasAnyOperationSelected(ops) {
 
 function SoilImageUpload() {
   const { t, language } = useLanguage();
-  const { token } = useAuth();
   const fileInputRef = useRef(null);
 
   const [uploadMode, setUploadMode] = useState('file'); // 'file' | 'camera'
@@ -115,7 +113,7 @@ function SoilImageUpload() {
         if (farmsRes.status === 'fulfilled' && Array.isArray(farmsRes.value.data)) {
           setFarms(farmsRes.value.data);
           if (farmsRes.value.data.length > 0) {
-            setSelectedFarmId(String(farmsRes.value.data[0].id));
+            setSelectedFarmId((prev) => prev || String(farmsRes.value.data[0].id));
           }
         }
         if (imagesRes.status === 'fulfilled' && Array.isArray(imagesRes.value.data)) {
@@ -131,13 +129,15 @@ function SoilImageUpload() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [language]);
 
   // Load available soil tests for selected farm
   useEffect(() => {
     if (!selectedFarmId) {
-      setAvailableSoilTests([]);
-      setSelectedSoilTestId('');
+      Promise.resolve().then(() => {
+        setAvailableSoilTests([]);
+        setSelectedSoilTestId('');
+      });
       return;
     }
     api
@@ -292,7 +292,7 @@ function SoilImageUpload() {
           item.id === originalImage.id ? { ...item, latest_analysis: res.data } : item
         )
       );
-      toast.success(`${t('predicted_soil')}: ${res.data.predicted_soil_name}`);
+      toast.success(`${t('predicted_soil')}: ${getSoilDisplayName(res.data)}`);
     } catch (err) {
       const msg = err.response?.data?.detail || t('error_occurred');
       setClassificationError(msg);
@@ -306,7 +306,7 @@ function SoilImageUpload() {
     try {
       setGalleryClassifyingId(img.id);
       const res = await api.post(`/api/images/${img.id}/classify`, { use_processed: false });
-      toast.success(`${img.original_filename}: ${res.data.predicted_soil_name}`);
+      toast.success(`${img.original_filename}: ${getSoilDisplayName(res.data)}`);
       setImages((prev) =>
         prev.map((item) => (item.id === img.id ? { ...item, latest_analysis: res.data } : item))
       );
@@ -314,7 +314,7 @@ function SoilImageUpload() {
         setViewingImage((prev) => ({ ...prev, latest_analysis: res.data }));
       }
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Failed to classify stored image.');
+      toast.error(err.response?.data?.detail || t('err_classify_stored'));
     } finally {
       setGalleryClassifyingId(null);
     }
@@ -366,28 +366,32 @@ function SoilImageUpload() {
       if (viewingImage && viewingImage.id === id) setViewingImage(null);
       if (originalImage && originalImage.id === id) handleReplaceImage();
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Failed to delete image');
+      toast.error(err.response?.data?.detail || t('err_delete_image'));
     }
   };
 
-  const getImageUrl = (imgId, isProcessed = false, ts) => {
+  const getImagePath = (imgId, isProcessed = false, ts) => {
     const endpoint = isProcessed ? 'processed' : 'file';
-    const currentToken = token || localStorage.getItem('token');
-    return `http://localhost:8000/api/images/${imgId}/${endpoint}?token=${encodeURIComponent(
-      currentToken || ''
-    )}${ts ? `&ts=${ts}` : ''}`;
+    return `/api/images/${imgId}/${endpoint}${ts ? `?ts=${ts}` : ''}`;
   };
 
   const getFarmDisplayName = (farmId) => {
     if (!farmId) return t('no_farm_selected');
     const f = farms.find((farm) => farm.id === farmId);
-    if (!f) return `Farm #${farmId}`;
+    if (!f) return `${t('farm_item_prefix')} #${farmId}`;
     return f.farm_name + (f.field_name ? ` (${f.field_name})` : '');
   };
 
   const getSoilDisplayName = (analysis) => {
     if (!analysis) return '';
+    const langKey = `name_${language}`;
+    if (analysis.soil_info?.[langKey]) return analysis.soil_info[langKey];
     if (language === 'gu' && analysis.soil_info?.name_gu) return analysis.soil_info.name_gu;
+    if (analysis.predicted_soil_type) {
+      const soilKey = analysis.predicted_soil_type.toLowerCase();
+      const translated = t(soilKey);
+      if (translated && translated !== soilKey) return translated;
+    }
     return analysis.predicted_soil_name || analysis.predicted_soil_type?.replace('_', ' ');
   };
 
@@ -456,7 +460,7 @@ function SoilImageUpload() {
           <div className="agrinex-notice warning">
             <AlertCircle size={17} />
             <div>
-              <strong>{t('quality_reliability_notice') || 'Quality Notice'}: </strong>
+              <strong>{t('quality_reliability_notice')}: </strong>
               <span>{analysis.confidence_warning || analysis.quality_warning}</span>
             </div>
           </div>
@@ -579,7 +583,7 @@ function SoilImageUpload() {
               {farms.map((farm) => (
                 <option key={farm.id} value={farm.id}>
                   {farm.farm_name} {farm.field_name ? `(${farm.field_name})` : ''} —{' '}
-                  {farm.location || 'Field'}
+                  {farm.location || t('field_fallback')}
                 </option>
               ))}
             </select>
@@ -600,7 +604,7 @@ function SoilImageUpload() {
               <option value="">-- {t('optional')} --</option>
               {availableSoilTests.map((st) => (
                 <option key={st.id} value={st.id}>
-                  Test #{st.id} ({new Date(st.tested_at).toLocaleDateString()}) • pH {st.ph}
+                  {t('test_item_prefix')} #{st.id} ({new Date(st.tested_at).toLocaleDateString()}) • pH {st.ph}
                 </option>
               ))}
             </select>
@@ -696,9 +700,10 @@ function SoilImageUpload() {
             ) : (
               <>
                 <div className="agrinex-split-img-box">
-                  <img
-                    src={getImageUrl(originalImage.id, false, originalImage._timestamp)}
+                  <AuthenticatedImage
+                    srcPath={getImagePath(originalImage.id, false, originalImage._timestamp)}
                     alt={originalImage.original_filename}
+                    fallbackText={t('image_file_unavailable')}
                   />
                 </div>
                 <div className="agrinex-split-meta-bar">
@@ -883,8 +888,8 @@ function SoilImageUpload() {
                       <p style={{ margin: 0, fontSize: '0.88rem' }}>{processingStatus.message}</p>
                     </div>
                   ) : processedImage ? (
-                    <img
-                      src={getImageUrl(
+                    <AuthenticatedImage
+                      srcPath={getImagePath(
                         processedImage.id,
                         activePreview === 'processed',
                         processedImage._timestamp
@@ -894,6 +899,7 @@ function SoilImageUpload() {
                           ? t('processed_image_output')
                           : t('original_uploaded_image')
                       }
+                      fallbackText={t('image_file_unavailable')}
                     />
                   ) : (
                     <div style={{ textAlign: 'center', color: '#64748b', maxWidth: 300 }}>
@@ -1033,10 +1039,10 @@ function SoilImageUpload() {
                         <ImageOff size={20} />
                       </div>
                     ) : (
-                      <img
-                        src={getImageUrl(img.id, false, img._timestamp)}
+                      <AuthenticatedImage
+                        srcPath={getImagePath(img.id, false, img._timestamp)}
                         alt={img.original_filename}
-                        loading="lazy"
+                        fallbackText=""
                         onError={() =>
                           setBrokenImages((prev) => ({ ...prev, [`orig_${img.id}`]: true }))
                         }
@@ -1065,7 +1071,7 @@ function SoilImageUpload() {
                       <span>
                         <Calendar size={12} /> {new Date(img.uploaded_at).toLocaleDateString()}
                       </span>
-                      {img.processed_path && (
+                      {(img.processed_available || img.processed_path) && (
                         <span className="agrinex-opencv-dot">{t('processed')}</span>
                       )}
                     </div>
@@ -1159,9 +1165,10 @@ function SoilImageUpload() {
                       <p>{t('image_file_unavailable')}</p>
                     </div>
                   ) : (
-                    <img
-                      src={getImageUrl(viewingImage.id, false, viewingImage._timestamp)}
+                    <AuthenticatedImage
+                      srcPath={getImagePath(viewingImage.id, false, viewingImage._timestamp)}
                       alt={t('original')}
+                      fallbackText={t('image_file_unavailable')}
                       onError={() =>
                         setBrokenImages((prev) => ({
                           ...prev,
@@ -1178,7 +1185,7 @@ function SoilImageUpload() {
                   <span className="badge-tag processed-tag">{t('processed')}</span>
                 </div>
                 <div className="modal-img-wrapper">
-                  {viewingImage.processed_path ? (
+                  {viewingImage.processed_available || viewingImage.processed_path ? (
                     viewingImage.processed_available === false ||
                     brokenImages[`modal_proc_${viewingImage.id}`] ? (
                       <div className="modal-unprocessed-box" style={{ color: '#94a3b8' }}>
@@ -1186,9 +1193,10 @@ function SoilImageUpload() {
                         <p>{t('image_file_unavailable')}</p>
                       </div>
                     ) : (
-                      <img
-                        src={getImageUrl(viewingImage.id, true, viewingImage._timestamp)}
+                      <AuthenticatedImage
+                        srcPath={getImagePath(viewingImage.id, true, viewingImage._timestamp)}
                         alt={t('processed')}
+                        fallbackText={t('image_file_unavailable')}
                         onError={() =>
                           setBrokenImages((prev) => ({
                             ...prev,

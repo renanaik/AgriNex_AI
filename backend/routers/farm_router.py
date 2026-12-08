@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -11,6 +11,8 @@ from schemas import (
     FarmHistoryResponse, FarmHistoryItem
 )
 from dependencies import get_current_user
+from degradation_service import analyze_soil_degradation
+from i18n_ai import localize_degradation_analysis, localize_farm_history
 from routers.image_router import build_soil_image_response, build_analysis_response
 from routers.soil_test_router import build_soil_test_response
 
@@ -116,6 +118,7 @@ def delete_farm(
 @router.get("/{farm_id}/images/", response_model=List[SoilImageResponse], include_in_schema=False)
 def get_farm_images(
     farm_id: int,
+    x_language: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -128,7 +131,8 @@ def get_farm_images(
         SoilImage.farm_id == farm_id, SoilImage.user_id == current_user.id
     ).order_by(SoilImage.uploaded_at.desc()).all()
 
-    return [build_soil_image_response(img) for img in images]
+    lang = x_language or current_user.language_preference
+    return [build_soil_image_response(img, lang=lang) for img in images]
 
 
 @router.get("/{farm_id}/soil-tests", response_model=List[SoilTestResponse])
@@ -154,6 +158,7 @@ def get_farm_soil_tests(
 @router.get("/{farm_id}/analyses/", response_model=List[SoilAnalysisResponse], include_in_schema=False)
 def get_farm_analyses(
     farm_id: int,
+    x_language: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -166,13 +171,15 @@ def get_farm_analyses(
         SoilAnalysis.farm_id == farm_id, SoilAnalysis.user_id == current_user.id
     ).order_by(SoilAnalysis.analyzed_at.desc()).all()
 
-    return [build_analysis_response(a) for a in analyses]
+    lang = x_language or current_user.language_preference
+    return [build_analysis_response(a, lang=lang) for a in analyses]
 
 
 @router.get("/{farm_id}/latest-analysis", response_model=Optional[SoilAnalysisResponse])
 @router.get("/{farm_id}/latest-analysis/", response_model=Optional[SoilAnalysisResponse], include_in_schema=False)
 def get_farm_latest_analysis(
     farm_id: int,
+    x_language: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -188,13 +195,14 @@ def get_farm_latest_analysis(
     if not latest:
         return None
 
-    return build_analysis_response(latest)
+    return build_analysis_response(latest, lang=x_language or current_user.language_preference)
 
 
 @router.get("/{farm_id}/history", response_model=FarmHistoryResponse)
 @router.get("/{farm_id}/history/", response_model=FarmHistoryResponse, include_in_schema=False)
 def get_farm_history(
     farm_id: int,
+    x_language: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -281,7 +289,17 @@ def get_farm_history(
     # Sort combined timeline descending by timestamp
     timeline.sort(key=lambda item: item.timestamp, reverse=True)
 
-    latest_analysis_resp = build_analysis_response(analyses[0]) if analyses else None
+    lang = x_language or current_user.language_preference
+    latest_analysis_resp = build_analysis_response(analyses[0], lang=lang) if analyses else None
+    hist_localized = localize_farm_history(
+        {
+            "timeline": [t_item.model_dump() for t_item in timeline],
+            "degradation_analysis": analyze_soil_degradation(tests),
+        },
+        lang,
+    )
+    localized_timeline = [FarmHistoryItem(**it) for it in hist_localized["timeline"]]
+    degradation_analysis = hist_localized["degradation_analysis"]
 
     return FarmHistoryResponse(
         farm=FarmResponse.model_validate(farm),
@@ -289,8 +307,9 @@ def get_farm_history(
         total_tests=len(tests),
         total_analyses=len(analyses),
         latest_analysis=latest_analysis_resp,
-        images=[build_soil_image_response(img) for img in images],
-        soil_tests=[build_soil_test_response(t) for t in tests],
-        analyses=[build_analysis_response(a) for a in analyses],
-        timeline=timeline,
+        images=[build_soil_image_response(img, lang=lang) for img in images],
+        soil_tests=[build_soil_test_response(t, lang=lang) for t in tests],
+        analyses=[build_analysis_response(a, lang=lang) for a in analyses],
+        timeline=localized_timeline,
+        degradation_analysis=degradation_analysis,
     )

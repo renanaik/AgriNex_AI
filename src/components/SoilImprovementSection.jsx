@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import {
   Sprout,
   Droplets,
@@ -11,7 +11,7 @@ import {
   TestTube,
   Info,
 } from 'lucide-react';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage } from '../context/useLanguage';
 
 const CATEGORY_META = {
   fertility: { icon: Sprout, key: 'imp_cat_fertility' },
