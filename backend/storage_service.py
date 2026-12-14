@@ -9,7 +9,7 @@ Secure Local + AWS S3 Object Storage Abstraction.
   processed_path, serves authenticated downloads or short-lived pre-signed GET URLs after
   ownership checks, and never migrates or deletes existing local files automatically.
 """
-
+from botocore.config import Config
 from contextlib import contextmanager
 import os
 import tempfile
@@ -53,7 +53,17 @@ def get_active_backend() -> str:
 
 
 def _get_s3_client():
-    return boto3.client("s3", region_name=config.AWS_REGION or "ap-south-1")
+    return boto3.client(
+        "s3",
+        region_name=config.AWS_REGION,
+        endpoint_url=config.S3_ENDPOINT_URL,
+        aws_access_key_id=config.S3_ACCESS_KEY_ID,
+        aws_secret_access_key=config.S3_SECRET_ACCESS_KEY,
+        config=Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path"},
+        ),
+    )
 
 
 def _normalized_s3_key(category: str, relative_subpath: str) -> str:
@@ -95,7 +105,6 @@ def save_image_bytes(
             Key=key,
             Body=content,
             ContentType=content_type,
-            ServerSideEncryption="AES256",
         )
         return f"s3://{bucket}/{key}"
     except Exception as exc:
