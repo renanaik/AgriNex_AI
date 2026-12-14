@@ -6,7 +6,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# OpenCV headless, psycopg2, & Indic Unicode fonts for localized PDF export
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libglib2.0-0 \
     libgl1 \
@@ -15,8 +14,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-noto-core \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Install CPU-only PyTorch (no CUDA libraries)
+RUN pip install --no-cache-dir \
+    torch==2.14.1 torchvision==0.29.1 \
+    --index-url https://download.pytorch.org/whl/cpu
+
+# Install the remaining application dependencies
+COPY requirements-render.txt .
+RUN pip install --no-cache-dir -r requirements-render.txt
 
 COPY . .
 
